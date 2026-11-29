@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, clipboard, nativeImage, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, clipboard, nativeImage, nativeTheme, Tray, Menu } = require('electron');
 const zlib = require('zlib');
 const http = require('http');
 // Сеть через Chromium (системный прокси, сертификаты ОС, антивирусы с проверкой HTTPS) вместо Node-fetch; понятные сетевые ошибки
@@ -7,6 +7,9 @@ const netErr = (e, url) => { let host = ''; try { host = new URL(url).hostname; 
 const rawFetch = (u, o) => eNet.fetch(u, o);
 const fetch = async (u, o) => { try { return await rawFetch(u, o); } catch (e) { throw netErr(e, String(u)); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Версия Minecraft из внешних данных (модпак, архив сборки) — только вид 1.20 / 1.20.1, иначе значение не доверяем
+const MC_VER = /^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/;
+const checkMc = v => { v = String(v ?? ''); if (!MC_VER.test(v)) throw new Error('Некорректная версия Minecraft в сборке: {0}|' + v.slice(0, 40)); return v; };
 const fetchRetry = async (u, o, n = 3) => { let last; for (let i = 0; i < n; i++) { try { return await fetch(u, o); } catch (e) { last = e; await sleep(700 * (i + 1)); } } throw last; };
 const { pathToFileURL } = require('url');
 const path = require('path'), fs = require('fs'), os = require('os'), crypto = require('crypto');
@@ -19,17 +22,29 @@ const plat = { win32: 'windows', darwin: 'osx', linux: 'linux' }[process.platfor
 const exe = process.platform === 'win32' ? 'java.exe' : 'java';
 let win;
 
+const UA = () => 'NexoraLauncher/' + app.getVersion();
 const getJson = async u => { const r = await fetchRetry(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); };
-async function download(url, dest) {
-  for (let i = 0; ; i++) { try { return await download1(url, dest); } catch (e) { if (i >= 2) throw e; await sleep(700 * (i + 1)); } }
+// onBytes(n) — сколько байт только что получено (для полосы прогресса); при повторе попытки уже учтённое вычитается
+async function download(url, dest, onBytes) {
+  for (let i = 0; ; i++) {
+    let got = 0; const cb = onBytes && (n => { got += n; onBytes(n); });
+    try { return await download1(url, dest, cb); } catch (e) { if (onBytes && got) onBytes(-got); if (i >= 2) throw e; await sleep(700 * (i + 1)); }
+  }
 }
-async function download1(url, dest) {
+async function download1(url, dest, onBytes) {
   if (fs.existsSync(dest)) return;
   if (!url) throw new Error('Нет файла: ' + dest);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${url}`);
-  fs.writeFileSync(dest + '.part', Buffer.from(await r.arrayBuffer()));
-  fs.renameSync(dest + '.part', dest);
+  const part = dest + '.part';
+  if (onBytes && r.body) {
+    const ws = fs.createWriteStream(part), rd = r.body.getReader();
+    try {
+      for (;;) { const { done, value } = await rd.read(); if (done) break; if (!ws.write(value)) await new Promise(res => ws.once('drain', res)); onBytes(value.length); }
+      await new Promise((res, rej) => ws.end(e => e ? rej(e) : res()));
+    } catch (e) { ws.destroy(); fs.rmSync(part, { force: true }); throw e; }
+  } else fs.writeFileSync(part, Buffer.from(await r.arrayBuffer()));
+  fs.renameSync(part, dest);
 }
 async function pool(items, n, fn) {
   let i = 0;
@@ -142,10 +157,37 @@ async function installForge(L, id, java, log, lver) {
   return JSON.parse(fs.readFileSync(jf, 'utf8'));
 }
 
+/* ---------- Трей: при запуске игры окно лаунчера прячется, значок остаётся в области уведомлений ---------- */
+let tray = null, hiddenToTray = false;
+const trayText = () => {
+  const l = readCfg().lang, loc = !l || l === 'auto' ? app.getLocale() : l;
+  return loc.startsWith('ru') ? { open: 'Открыть лаунчер', quit: 'Выход' } : loc.startsWith('uk') ? { open: 'Відкрити лаунчер', quit: 'Вихід' } : { open: 'Open launcher', quit: 'Quit' };
+};
+function showFromTray() {
+  if (!win || win.isDestroyed()) return;
+  hiddenToTray = false; win.setSkipTaskbar(false); if (win.isMinimized()) win.restore(); win.show(); win.focus();
+  if (tray) { tray.destroy(); tray = null; }
+}
+function hideToTray() {
+  if (!win || win.isDestroyed() || hiddenToTray) return;
+  if (!tray) {
+    const img = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 16, height: 16 }), t = trayText();
+    tray = new Tray(img); tray.setToolTip('Nexora Launcher');
+    tray.on('click', showFromTray); tray.on('double-click', showFromTray);
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: t.open, click: showFromTray }, { type: 'separator' }, { label: t.quit, click: () => app.quit() }]));
+  }
+  win.hide(); win.setSkipTaskbar(true); hiddenToTray = true;
+}
+// Игра запустилась / закрылась: прячем и (если включено) возвращаем окно
+const gameStarted = () => { if (readCfg().trayOnLaunch === true) hideToTray(); };
+const gameStopped = () => { if (hiddenToTray && running.size === 0 && readCfg().trayRestore !== false) showFromTray(); };
+
 /* ---------- Запуск ---------- */
 const running = new Map(); // pid сборки -> процесс игры
 const sendRunning = () => win?.webContents.send('running', [...running.keys()]);
 async function launch({ lver, id, pid, name, nick, ram, jvm, loader, java: jsel, ww, wh, fullscreen }) {
+  const act = activeAcc();
+  if (!act) throw new Error('Выберите аккаунт по умолчанию');
   const send = (s, p) => win.webContents.send('progress', s, p), log = t => win.webContents.send('log', t);
   const m = await getJson(MANIFEST), e = m.versions.find(v => v.id === id);
   if (!e) throw new Error('Версия не найдена');
@@ -153,9 +195,12 @@ async function launch({ lver, id, pid, name, nick, ram, jvm, loader, java: jsel,
   const base = await getJson(e.url);
   if (!base.arguments) throw new Error('Версии старше 1.19 пока не поддерживаются');
   const need = base.javaVersion?.majorVersion || 17;
-  const java = jsel && jsel !== 'auto' ? jsel : pickJava(await findJava(), need)?.path;
+  const known = await findJava(), norm = p => process.platform === 'win32' ? path.resolve(String(p)).toLowerCase() : path.resolve(String(p));
+  if (jsel && jsel !== 'auto' && ![...known.map(j => j.path), ...readCustom()].some(p => norm(p) === norm(jsel))) throw new Error('Выбранная Java не найдена в списке. Обновите список Java в настройках');
+  const java = jsel && jsel !== 'auto' ? jsel : pickJava(known, need)?.path;
   if (!java) throw new Error('Java не найдена. Нужна Java {0}|' + need);
   const A = await launchAuth();
+  if (act.type === 'offline') nick = act.name; // ник берём из сохранённого аккаунта, а не из окна
 
   const vdir = path.join(ROOT, 'versions', id), jar = path.join(vdir, id + '.jar');
   fs.mkdirSync(vdir, { recursive: true }); fs.writeFileSync(path.join(vdir, id + '.json'), JSON.stringify(base));
@@ -197,7 +242,7 @@ async function launch({ lver, id, pid, name, nick, ram, jvm, loader, java: jsel,
   const vars = {
     auth_player_name: A ? A.name : nick, version_name: v.id, game_directory: gameDir, assets_root: path.join(ROOT, 'assets'),
     assets_index_name: base.assetIndex.id, auth_uuid: A ? A.uuid : offlineUuid(nick), auth_access_token: A ? A.token : '0', clientid: '', auth_xuid: '',
-    user_type: A ? (A.ely ? 'mojang' : 'msa') : 'legacy', version_type: base.type, natives_directory: natives, launcher_name: 'Nexora', launcher_version: '0.2.0',
+    user_type: A ? (A.ely ? 'mojang' : 'msa') : 'legacy', version_type: base.type, natives_directory: natives, launcher_name: 'Nexora', launcher_version: app.getVersion(),
     classpath: cp, library_directory: path.join(ROOT, 'libraries'), classpath_separator: path.delimiter
   };
   const flat = a => a.flatMap(x => typeof x === 'string' ? [x] : allowed(x.rules) ? [].concat(x.value) : []);
@@ -205,14 +250,15 @@ async function launch({ lver, id, pid, name, nick, ram, jvm, loader, java: jsel,
   const num = n => { n = Math.round(+n); return n >= 200 && n <= 20000 ? n : 0; };
   const extra = fullscreen ? ['--fullscreen'] : num(ww) && num(wh) ? ['--width', String(num(ww)), '--height', String(num(wh))] : [];
   const agent = A?.ely ? [`-javaagent:${await ensureAuthlib()}=https://authserver.ely.by/api/authlib-injector`] : [];
-  const args = [`-Xmx${ram}M`, ...agent, ...(jvm || '').split(/\s+/).filter(Boolean), ...flat(v.arguments.jvm).map(fill), v.mainClass, ...flat(v.arguments.game).map(fill), ...extra];
+  const mem = Math.round(+ram); if (!(mem >= 256 && mem <= 1048576)) throw new Error('Некорректный объём памяти');
+  const args = [`-Xmx${mem}M`, ...agent, ...(jvm || '').split(/\s+/).filter(Boolean), ...flat(v.arguments.jvm).map(fill), v.mainClass, ...flat(v.arguments.game).map(fill), ...extra];
 
   return new Promise((resolve, reject) => {
     const p = spawn(java, args, { cwd: gameDir }); running.set(pid, p);
     p.on('error', er => reject(new Error(er.code === 'ENOENT' ? 'Java не найдена. Нужна Java {0}|' + need : er.message)));
-    p.on('spawn', resolve);
+    p.on('spawn', () => { gameStarted(); resolve(); });
     p.stdout.on('data', d => log(String(d).trimEnd())); p.stderr.on('data', d => log(String(d).trimEnd()));
-    p.on('close', c => { running.delete(pid); sendRunning(); log('Игра закрыта, код {0}|' + c); });
+    p.on('close', c => { running.delete(pid); sendRunning(); log('Игра закрыта, код {0}|' + c); gameStopped(); });
   });
 }
 
@@ -250,7 +296,7 @@ ipcMain.handle('java:add', async () => {
 ipcMain.handle('icons', async () => {
   const f = path.join(ROOT, 'loader-icons.json');
   try {
-    const r = await fetch('https://api.modrinth.com/v2/tag/loader', { headers: { 'User-Agent': 'NexoraLauncher/0.3.0' } });
+    const r = await fetch('https://api.modrinth.com/v2/tag/loader', { headers: { 'User-Agent': UA() } });
     if (!r.ok) throw 0;
     const names = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' }, out = {};
     for (const l of await r.json()) if (names[l.name] && /^\s*<svg/i.test(l.icon))
@@ -264,9 +310,9 @@ ipcMain.handle('cfg:get', () => { try { return JSON.parse(fs.readFileSync(CFG, '
 ipcMain.handle('cfg:set', (_, c) => { fs.mkdirSync(ROOT, { recursive: true }); fs.writeFileSync(CFG, JSON.stringify(c, null, 2)); });
 
 /* ---------- Microsoft / Minecraft аккаунт (device code flow) ---------- */
-const ACCF = path.join(ROOT, 'account.json');
+const ACCF = path.join(ROOT, 'account.json'), ELYF = path.join(ROOT, 'ely.json'), ACTF = path.join(ROOT, 'active.json'); // старые файлы — только для переноса в accounts.json
 const MS = 'https://login.microsoftonline.com/consumers/oauth2/v2.0', CLIENT = '0148bc26-c363-4d68-9f67-930038d25f53', SCOPE = 'XboxLive.signin offline_access';
-let acc = null, authCancelled = false;
+let authCancelled = false;
 async function post(url, body, json) {
   const r = await fetch(url, { method: 'POST', headers: json ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { 'Content-Type': 'application/x-www-form-urlencoded' }, body: json ? JSON.stringify(body) : new URLSearchParams(body) });
   const t = await r.text(); let d; try { d = JSON.parse(t); } catch { d = {}; }
@@ -291,19 +337,29 @@ async function mcLogin(msToken) {
 }
 const encR = t => safeStorage.isEncryptionAvailable() ? 'e:' + safeStorage.encryptString(t).toString('base64') : 'p:' + t;
 const decR = t => t.startsWith('e:') ? safeStorage.decryptString(Buffer.from(t.slice(2), 'base64')) : t.slice(2);
-function loadAcc() { try { const j = JSON.parse(fs.readFileSync(ACCF, 'utf8')); acc = { ...j, refresh: decR(j.refresh), token: null, exp: 0 }; } catch { acc = null; } }
-function saveAcc() { fs.mkdirSync(ROOT, { recursive: true }); fs.writeFileSync(ACCF, JSON.stringify({ name: acc.name, uuid: acc.uuid, skins: acc.skins, capes: acc.capes || [], refresh: encR(acc.refresh) })); }
-const accView = () => {
-  if (!acc) return null;
-  const s = (acc.skins || []).find(x => x.state === 'ACTIVE') || (acc.skins || [])[0];
-  return { type: 'ms', name: acc.name, uuid: acc.uuid, skin: s ? { url: s.url, variant: s.variant } : null, capes: (acc.capes || []).map(c => ({ id: c.id, alias: c.alias, url: c.url, active: c.state === 'ACTIVE' })) };
-};
-async function ensureToken() {
-  if (!acc) return null;
-  if (acc.token && acc.exp > Date.now()) return acc;
-  const r = await post(MS + '/token', { client_id: CLIENT, grant_type: 'refresh_token', refresh_token: acc.refresh, scope: SCOPE });
-  if (!r.ok) throw new Error('Сессия истекла, войдите заново');
-  Object.assign(acc, await mcLogin(r.d.access_token), { refresh: r.d.refresh_token || acc.refresh }); saveAcc(); return acc;
+const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const { createStore } = require('./accounts-store');
+const accStore = createStore({ file: path.join(ROOT, 'accounts.json'), enc: encR, dec: decR, newId: () => crypto.randomUUID(), offlineUuid,
+  legacy: () => ({ ms: readJson(ACCF), ely: readJson(ELYF), active: readJson(ACTF)?.active, nick: readCfg().nick }) });
+const activeAcc = () => accStore.active();
+const activeOf = type => { const a = activeAcc(); return a && a.type === type ? a : null; };
+const elySkinOf = a => a.skin || { url: `https://skinsystem.ely.by/skins/${encodeURIComponent(a.name)}.png`, variant: 'CLASSIC' };
+const msSkinOf = a => { const s = (a.skins || []).find(x => x.state === 'ACTIVE') || (a.skins || [])[0]; return s ? { url: s.url, variant: s.variant } : null; };
+const msView = a => ({ type: 'ms', name: a.name, uuid: a.uuid, skin: msSkinOf(a), capes: (a.capes || []).map(c => ({ id: c.id, alias: c.alias, url: c.url, active: c.state === 'ACTIVE' })) });
+const viewOf = a => !a ? null : a.type === 'ms' ? msView(a) : a.type === 'ely' ? { type: 'ely', name: a.name, uuid: a.uuid, skin: elySkinOf(a), capes: [] } : null;
+const activeView = () => viewOf(activeAcc());
+async function viewFresh() { const a = activeAcc(); if (a?.type === 'ely') await elySkinRefresh(a); return viewOf(a); }
+// Список для окна «Учётные записи»: тип, ник, состояние и ссылка на скин (для аватарки-головы)
+function accList() {
+  return { active: accStore.activeId(), list: accStore.all().map(a => ({ id: a.id, type: a.type, name: a.name, uuid: a.uuid, state: a.expired ? 'expired' : 'ready', skin: a.type === 'ms' ? msSkinOf(a) : a.type === 'ely' ? elySkinOf(a) : null })) };
+}
+// force — обновить сессию и профиль (скин, плащи) даже если токен ещё действует
+async function ensureToken(a = activeOf('ms'), force = false) {
+  if (!a) return null;
+  if (!force && a.token && a.exp > Date.now()) return a;
+  const r = await post(MS + '/token', { client_id: CLIENT, grant_type: 'refresh_token', refresh_token: a.refresh, scope: SCOPE });
+  if (!r.ok) { if (r.status >= 400 && r.status < 500) a.expired = true; throw new Error('Сессия истекла, войдите заново'); }
+  Object.assign(a, await mcLogin(r.d.access_token), { refresh: r.d.refresh_token || a.refresh, expired: false }); accStore.save(); return a;
 }
 async function authLogin() {
   authCancelled = false;
@@ -316,7 +372,7 @@ async function authLogin() {
     await new Promise(r => setTimeout(r, wait));
     if (authCancelled) throw new Error('Вход отменён');
     const t = await post(MS + '/token', { client_id: CLIENT, grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: d.d.device_code });
-    if (t.ok) { acc = { ...(await mcLogin(t.d.access_token)), refresh: t.d.refresh_token }; saveAcc(); setActive('ms'); return activeView(); }
+    if (t.ok) { const p = await mcLogin(t.d.access_token); accStore.upsert({ type: 'ms', ...p, refresh: t.d.refresh_token }); return viewFresh(); }
     if (t.d.error === 'slow_down') wait += 5000;
     else if (t.d.error !== 'authorization_pending') throw new Error(t.d.error === 'authorization_declined' ? 'Вход отменён' : 'Не удалось войти: ' + (t.d.error || t.status));
   }
@@ -327,26 +383,9 @@ ipcMain.handle('auth:login', authLogin);
 ipcMain.handle('auth:cancel', () => { authCancelled = true; try { oauthCancel?.(); } catch {} });
 
 /* ---------- Ely.by (Yggdrasil + authlib-injector) и выбор активного аккаунта ---------- */
-const ELYF = path.join(ROOT, 'ely.json'), ACTF = path.join(ROOT, 'active.json'), ELYA = 'https://authserver.ely.by/auth/';
-let ely = null, activeType = null;
-function loadEly() { try { const j = JSON.parse(fs.readFileSync(ELYF, 'utf8')); ely = { ...j, token: decR(j.token), refresh: j.refresh ? decR(j.refresh) : '' }; } catch { ely = null; } }
-function saveEly() { fs.mkdirSync(ROOT, { recursive: true }); fs.writeFileSync(ELYF, JSON.stringify({ name: ely.name, uuid: ely.uuid, clientToken: ely.clientToken, token: encR(ely.token), oauth: !!ely.oauth, exp: ely.exp || 0, refresh: ely.refresh ? encR(ely.refresh) : '' })); }
-function loadActive() { try { activeType = JSON.parse(fs.readFileSync(ACTF, 'utf8')).active; } catch { activeType = null; } }
-function setActive(t) { activeType = t; fs.mkdirSync(ROOT, { recursive: true }); fs.writeFileSync(ACTF, JSON.stringify({ active: t })); }
-function curType() {
-  if (activeType === 'ely' && ely) return 'ely';
-  if (activeType === 'ms' && acc) return 'ms';
-  if (activeType === 'offline') return 'offline';
-  return acc ? 'ms' : ely ? 'ely' : 'offline';
-}
-function activeView() {
-  const t = curType();
-  if (t === 'ms') return accView();
-  if (t === 'ely') return { type: 'ely', name: ely.name, uuid: ely.uuid, skin: ely.skin || { url: `https://skinsystem.ely.by/skins/${encodeURIComponent(ely.name)}.png`, variant: 'CLASSIC' }, capes: [] };
-  return null;
-}
+const ELYA = 'https://authserver.ely.by/auth/';
 async function elyLogin(username, password, totp) {
-  const clientToken = ely?.clientToken || crypto.randomUUID();
+  const clientToken = crypto.randomUUID();
   const r = await post(ELYA + 'authenticate', { username, password: totp ? `${password}:${totp}` : password, clientToken, requestUser: true }, 1);
   if (!r.ok) {
     const m = String(r.d.errorMessage || '');
@@ -356,7 +395,7 @@ async function elyLogin(username, password, totp) {
   }
   const pr = r.d.selectedProfile || (r.d.availableProfiles || [])[0];
   if (!pr) throw new Error('На аккаунте Ely.by нет профиля');
-  ely = { name: pr.name, uuid: pr.id, token: r.d.accessToken, clientToken: r.d.clientToken || clientToken }; saveEly(); setActive('ely');
+  accStore.upsert({ type: 'ely', name: pr.name, uuid: String(pr.id || '').replace(/-/g, ''), token: r.d.accessToken, clientToken: r.d.clientToken || clientToken });
   return viewFresh();
 }
 // Ely.by OAuth2 (вход в браузере, приложение регистрируется на account.ely.by → Приложения).
@@ -392,40 +431,39 @@ async function elyOAuth() {
   const ir = await fetch(o.infoUrl, { headers: { Authorization: 'Bearer ' + t.d.access_token } });
   if (!ir.ok) throw new Error('Ely.by: ' + ir.status);
   const j = await ir.json();
-  ely = { name: j.username, uuid: String(j.uuid || '').replace(/-/g, ''), token: t.d.access_token, clientToken: crypto.randomUUID(), oauth: true, refresh: t.d.refresh_token || '', exp: Date.now() + (t.d.expires_in || 86400) * 1000 - 60000 };
-  saveEly(); setActive('ely');
+  accStore.upsert({ type: 'ely', name: j.username, uuid: String(j.uuid || '').replace(/-/g, ''), token: t.d.access_token, clientToken: crypto.randomUUID(), oauth: true, refresh: t.d.refresh_token || '', exp: Date.now() + (t.d.expires_in || 86400) * 1000 - 60000 });
   return viewFresh();
 }
 ipcMain.handle('ely:oauth', () => elyOAuth());
 ipcMain.handle('ely:info', () => ({ oauth: !!ELY_OAUTH.clientId }));
-async function ensureEly() {
-  if (!ely) return null;
-  if (ely.oauth) {
-    if (ely.exp && ely.exp < Date.now() + 60000) {
-      if (!ely.refresh) throw new Error('Сессия Ely.by истекла, войдите заново');
-      const r = await post(ELY_OAUTH.tokenUrl, { ...elyCreds(), grant_type: 'refresh_token', refresh_token: ely.refresh });
-      if (!r.ok || !r.d.access_token) throw new Error('Сессия Ely.by истекла, войдите заново');
-      ely.token = r.d.access_token; if (r.d.refresh_token) ely.refresh = r.d.refresh_token; ely.exp = Date.now() + (r.d.expires_in || 86400) * 1000 - 60000; saveEly();
+async function ensureEly(a = activeOf('ely')) {
+  if (!a) return null;
+  const A = () => ({ name: a.name, uuid: a.uuid, token: a.token, ely: true }), dead = () => { a.expired = true; return new Error('Сессия Ely.by истекла, войдите заново'); };
+  if (a.oauth) {
+    if (a.exp && a.exp < Date.now() + 60000) {
+      if (!a.refresh) throw dead();
+      const r = await post(ELY_OAUTH.tokenUrl, { ...elyCreds(), grant_type: 'refresh_token', refresh_token: a.refresh });
+      if (!r.ok || !r.d.access_token) throw dead();
+      a.token = r.d.access_token; if (r.d.refresh_token) a.refresh = r.d.refresh_token; a.exp = Date.now() + (r.d.expires_in || 86400) * 1000 - 60000; a.expired = false; accStore.save();
     }
-    return { name: ely.name, uuid: ely.uuid, token: ely.token, ely: true };
+    return A();
   }
-  const v = await fetch(ELYA + 'validate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessToken: ely.token, clientToken: ely.clientToken }) });
+  const v = await fetch(ELYA + 'validate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessToken: a.token, clientToken: a.clientToken }) });
   if (!v.ok) {
-    const r = await post(ELYA + 'refresh', { accessToken: ely.token, clientToken: ely.clientToken }, 1);
-    if (!r.ok) throw new Error('Сессия Ely.by истекла, войдите заново');
-    ely.token = r.d.accessToken; if (r.d.clientToken) ely.clientToken = r.d.clientToken; saveEly();
+    const r = await post(ELYA + 'refresh', { accessToken: a.token, clientToken: a.clientToken }, 1);
+    if (!r.ok) throw dead();
+    a.token = r.d.accessToken; if (r.d.clientToken) a.clientToken = r.d.clientToken; a.expired = false; accStore.save();
   }
-  return { name: ely.name, uuid: ely.uuid, token: ely.token, ely: true };
+  return A();
 }
 // Актуальный скин Ely.by (с типом рук) — из публичной системы скинов
-async function elySkinRefresh() {
-  if (!ely) return;
+async function elySkinRefresh(a) {
+  if (!a) return;
   try {
-    const r = await fetch(`https://skinsystem.ely.by/textures/${encodeURIComponent(ely.name)}`);
-    if (r.ok) { const j = await r.json(); if (j.SKIN?.url) ely.skin = { url: j.SKIN.url, variant: j.SKIN.metadata?.model === 'slim' ? 'SLIM' : 'CLASSIC' }; }
+    const r = await fetch(`https://skinsystem.ely.by/textures/${encodeURIComponent(a.name)}`);
+    if (r.ok) { const j = await r.json(); if (j.SKIN?.url) a.skin = { url: j.SKIN.url, variant: j.SKIN.metadata?.model === 'slim' ? 'SLIM' : 'CLASSIC' }; }
   } catch {}
 }
-async function viewFresh() { if (curType() === 'ely') await elySkinRefresh(); return activeView(); }
 // Смена скина Ely.by: пробуем Mojang-совместимый API Ely.by, при отказе открываем сайт
 async function elyApplySkin(variant) {
   if (!pickedSkin) throw new Error('Сначала выберите файл скина');
@@ -446,18 +484,22 @@ ipcMain.handle('img:fetch', async (_, url) => {
   const r = await fetch(u); if (!r.ok) throw new Error('Не удалось загрузить скин');
   return 'data:image/png;base64,' + Buffer.from(await r.arrayBuffer()).toString('base64');
 });
-async function launchAuth() { const t = curType(); return t === 'ms' ? ensureToken() : t === 'ely' ? ensureEly() : null; }
+async function launchAuth() { const a = activeAcc(); return !a ? null : a.type === 'ms' ? ensureToken(a) : a.type === 'ely' ? ensureEly(a) : null; }
 async function ensureAuthlib() {
   const f = path.join(ROOT, 'authlib-injector.jar'); if (fs.existsSync(f)) return f;
   let meta; for (const u of ['https://authlib-injector.yushi.moe/artifact/latest.json', 'https://bmclapi2.bangbang93.com/mirrors/authlib-injector/artifact/latest.json']) { try { meta = await getJson(u); break; } catch {} }
   if (!meta?.download_url || !String(meta.download_url).startsWith('https://')) throw new Error('Не удалось скачать authlib-injector');
   await download(meta.download_url, f); return f;
 }
-ipcMain.handle('auth:list', () => ({ active: curType(), ms: acc?.name || null, ely: ely?.name || null }));
-ipcMain.handle('auth:select', (_, t) => { if (['ms', 'ely', 'offline'].includes(t)) setActive(t); return viewFresh(); });
-ipcMain.handle('auth:logout', (_, t) => {
-  if (t === 'ely') { ely = null; fs.rmSync(ELYF, { force: true }); } else if (t === 'ms') { acc = null; fs.rmSync(ACCF, { force: true }); }
-  return activeView();
+ipcMain.handle('acc:list', () => accList());
+ipcMain.handle('acc:select', async (_, id) => { accStore.select(id ? String(id) : null); return { list: accList(), view: await viewFresh() }; });
+ipcMain.handle('acc:remove', (_, id) => { accStore.remove(String(id)); return { list: accList(), view: activeView() }; });
+ipcMain.handle('acc:move', (_, id, dir) => { accStore.move(String(id), +dir < 0 ? -1 : 1); return accList(); });
+ipcMain.handle('acc:addOffline', (_, name) => { accStore.addOffline(name); return accList(); });
+ipcMain.handle('acc:refresh', async (_, id) => {
+  const a = accStore.get(String(id)); if (!a) throw new Error('Аккаунт не найден');
+  if (a.type === 'ms') await ensureToken(a, true); else if (a.type === 'ely') { await ensureEly(a); await elySkinRefresh(a); }
+  return accList();
 });
 ipcMain.handle('ely:login', (_, o) => elyLogin(String(o.username || ''), String(o.password || ''), String(o.totp || '')));
 
@@ -478,13 +520,13 @@ ipcMain.handle('skin:use', (_, id) => {
 });
 ipcMain.handle('skin:histdel', (_, id) => { fs.rmSync(path.join(SKD, safe(id) + '.png'), { force: true }); fs.writeFileSync(SKI, JSON.stringify(readHist().filter(x => x.id !== id))); });
 ipcMain.handle('cape:set', async (_, capeId) => {
-  if (!acc) throw new Error('Войдите через Microsoft, чтобы сменить плащ');
-  const A = await ensureToken(), H = { Authorization: 'Bearer ' + A.token };
+  const a = activeOf('ms'); if (!a) throw new Error('Войдите через Microsoft, чтобы сменить плащ');
+  const A = await ensureToken(a), H = { Authorization: 'Bearer ' + A.token };
   const r = await fetch('https://api.minecraftservices.com/minecraft/profile/capes/active', capeId ? { method: 'PUT', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ capeId }) } : { method: 'DELETE', headers: H });
   if (!r.ok) throw new Error('Не удалось сменить плащ (' + r.status + ')');
   const pr = await fetch('https://api.minecraftservices.com/minecraft/profile', { headers: H });
-  if (pr.ok) { const p = await pr.json(); acc.skins = p.skins || acc.skins; acc.capes = p.capes || []; saveAcc(); }
-  return accView();
+  if (pr.ok) { const p = await pr.json(); a.skins = p.skins || a.skins; a.capes = p.capes || []; accStore.save(); }
+  return msView(a);
 });
 ipcMain.handle('skin:pick', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'PNG', extensions: ['png'] }] });
@@ -494,10 +536,10 @@ ipcMain.handle('skin:pick', async () => {
   pickedSkin = b; return 'data:image/png;base64,' + b.toString('base64');
 });
 ipcMain.handle('skin:apply', async (_, variant) => {
-  if (curType() === 'ely') return elyApplySkin(variant);
-  if (!acc) throw new Error('Войдите через Microsoft, чтобы сменить скин');
+  if (activeAcc()?.type === 'ely') return elyApplySkin(variant);
+  const acc = activeOf('ms'); if (!acc) throw new Error('Войдите через Microsoft, чтобы сменить скин');
   if (!pickedSkin) throw new Error('Сначала выберите файл скина');
-  const A = await ensureToken(), fd = new FormData();
+  const A = await ensureToken(acc), fd = new FormData();
   try { // запоминаем текущий скин аккаунта, чтобы к нему можно было вернуться
     const cs = (acc.skins || []).find(x => x.state === 'ACTIVE');
     if (cs) { const r0 = await fetch(cs.url.replace('http://', 'https://')); if (r0.ok) addHist(Buffer.from(await r0.arrayBuffer()), String(cs.variant || 'CLASSIC').toLowerCase(), 'account'); }
@@ -505,12 +547,12 @@ ipcMain.handle('skin:apply', async (_, variant) => {
   fd.append('variant', variant === 'slim' ? 'slim' : 'classic'); fd.append('file', new Blob([pickedSkin], { type: 'image/png' }), 'skin.png');
   const r = await nodeFetch('https://api.minecraftservices.com/minecraft/profile/skins', { method: 'POST', headers: { Authorization: 'Bearer ' + A.token }, body: fd });
   if (!r.ok) throw new Error('Не удалось сменить скин (' + r.status + ')');
-  const pj = await r.json(); acc.skins = pj.skins || []; acc.capes = pj.capes || acc.capes; saveAcc(); addHist(pickedSkin, variant === 'slim' ? 'slim' : 'classic', 'applied'); return accView();
+  const pj = await r.json(); acc.skins = pj.skins || []; acc.capes = pj.capes || acc.capes; accStore.save(); addHist(pickedSkin, variant === 'slim' ? 'slim' : 'classic', 'applied'); return msView(acc);
 });
 ipcMain.handle('game:stop', (_, pid) => { running.get(pid)?.kill(); });
 
 /* ---------- Modrinth: каталог и обновления ---------- */
-const mr = async (p, opt = {}) => { const r = await fetch('https://api.modrinth.com/v2' + p, { ...opt, headers: { 'User-Agent': 'NexoraLauncher/0.3.0', 'Content-Type': 'application/json' } }); if (!r.ok) throw new Error('Modrinth: ' + r.status); return r.json(); };
+const mr = async (p, opt = {}) => { const r = await fetch('https://api.modrinth.com/v2' + p, { ...opt, headers: { 'User-Agent': UA(), 'Content-Type': 'application/json' } }); if (!r.ok) throw new Error('Modrinth: ' + r.status); return r.json(); };
 const PT = { mods: 'mod', resourcepacks: 'resourcepack', shaderpacks: 'shader', modpacks: 'modpack' };
 const ldrs = l => ({ Fabric: ['fabric'], Quilt: ['quilt', 'fabric'], Forge: ['forge'], NeoForge: ['neoforge'] }[l] || []);
 ipcMain.handle('mr:search', async (_, { kind, q, mc, loader, sort, cats, offset, compat }) => {
@@ -532,42 +574,74 @@ ipcMain.handle('mr:project', async (_, { id, kind, mc, loader, compat }) => {
 });
 ipcMain.handle('open:url', (_, u) => { if (/^https:\/\/modrinth\.com\//.test(u)) shell.openExternal(u); });
 ipcMain.handle('shot:copy', (_, pid, name) => { clipboard.writeImage(nativeImage.createFromPath(path.join(kdir(pid, 'screenshots'), safe(name)))); });
-async function mrInstall(pid, kind, projectId, mc, loader, seen = new Set(), depth = 0, versionId) {
-  if (seen.has(projectId)) return []; seen.add(projectId);
-  if (kind === 'mods' && !ldrs(loader).length) throw new Error('Для модов выберите загрузчик, а не Vanilla');
-  const q = `?game_versions=${encodeURIComponent(JSON.stringify([mc]))}` + (kind === 'mods' ? `&loaders=${encodeURIComponent(JSON.stringify(ldrs(loader)))}` : '');
-  const v = versionId ? await mr('/version/' + encodeURIComponent(versionId)) : (await mr(`/project/${encodeURIComponent(projectId)}/version${q}`))[0];
-  if (!v) throw new Error('Нет подходящей версии для ' + mc);
-  const f = v.files.find(x => x.primary) || v.files[0], d = kdir(pid, kind);
-  fs.mkdirSync(d, { recursive: true }); await download(f.url, path.join(d, safe(f.filename)));
-  const done = [f.filename];
-  if (depth < 2) for (const dep of v.dependencies || []) if (dep.dependency_type === 'required' && dep.project_id) { try { done.push(...await mrInstall(pid, kind, dep.project_id, mc, loader, seen, depth + 1)); } catch {} }
-  return done;
+/* ---- Установка из каталога: общий расчёт для предпросмотра и самой установки ---- */
+const instProg = o => win?.webContents.send('instprog', o);
+const readCfg = () => { try { return JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { return {}; } };
+const instCache = new Map();
+// Какие проекты Modrinth уже лежат в папке сборки (по хешу файлов, включая выключенные .disabled): projectId → имя файла
+async function installedProjects(pid, kind) {
+  const d = kdir(pid, kind), re = kind === 'mods' ? /\.jar(\.disabled)?$/i : /\.zip$/i; let names = [];
+  try { names = fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isFile() && re.test(e.name)).map(e => e.name); } catch { return new Map(); }
+  if (!names.length) return new Map();
+  const hs = names.map(n => ({ n, h: sha1(path.join(d, n)) })), sig = pid + '|' + kind + '|' + hs.map(x => x.h + x.n).join('|');
+  const c = instCache.get(sig); if (c && c.t > Date.now() - 3e5) return c.v;
+  const out = new Map();
+  try {
+    const cur = await mr('/version_files', { method: 'POST', body: JSON.stringify({ hashes: hs.map(x => x.h), algorithm: 'sha1' }) });
+    for (const x of hs) if (cur[x.h]?.project_id && !out.has(cur[x.h].project_id)) out.set(cur[x.h].project_id, x.n);
+  } catch { return out; }   // нет сети — не запоминаем, в следующий раз попробуем снова
+  instCache.set(sig, { t: Date.now(), v: out }); return out;
 }
-ipcMain.handle('mr:install', (_, o) => mrInstall(o.pid, o.kind, o.projectId, o.mc, o.loader, new Set(), 0, o.versionId));
-// Предпросмотр установки: что именно скачается вместе с модом
-ipcMain.handle('mr:plan', async (_, { pid, kind, projectId, versionId, mc, loader }) => {
+const verQuery = (mc, loader, kind) => `?game_versions=${encodeURIComponent(JSON.stringify([mc]))}` + (kind === 'mods' ? `&loaders=${encodeURIComponent(JSON.stringify(ldrs(loader)))}` : '');
+// deps=false — зависимости не качаем вовсе; зависимость, которая уже стоит (любой версии), тоже не качаем
+async function resolveInstall({ pid, kind, projectId, versionId, mc, loader, deps }) {
+  if (!PT[kind] || kind === 'modpacks') throw new Error('bad kind');
   if (kind === 'mods' && !ldrs(loader).length) throw new Error('Для модов выберите загрузчик, а не Vanilla');
-  const d = kdir(pid, kind), seen = new Set(), items = [], optional = [], missing = [], incompatible = [];
-  const qs = `?game_versions=${encodeURIComponent(JSON.stringify([mc]))}` + (kind === 'mods' ? `&loaders=${encodeURIComponent(JSON.stringify(ldrs(loader)))}` : '');
+  if (deps === undefined) deps = readCfg().deps !== false;
+  const d = kdir(pid, kind), qs = verQuery(mc, loader, kind), seen = new Set();
+  const items = [], optional = [], missing = [], incompatible = [], skipped = [];
+  const have = deps ? await installedProjects(pid, kind) : new Map();
   async function walk(id, vid, depth) {
     if (seen.has(id)) return; seen.add(id);
+    if (depth > 0 && have.has(id)) { items.push({ projectId: id, filename: have.get(id), size: 0, have: true, installed: true }); return; }
     const v = vid ? await mr('/version/' + encodeURIComponent(vid)) : (await mr(`/project/${encodeURIComponent(id)}/version${qs}`))[0];
     if (!v) { if (depth) missing.push({ projectId: id }); else throw new Error('Нет подходящей версии для ' + mc); return; }
     const f = v.files.find(x => x.primary) || v.files[0];
-    items.push({ projectId: id, filename: f.filename, size: f.size, have: fs.existsSync(path.join(d, f.filename)) });
+    items.push({ projectId: id, filename: f.filename, size: f.size || 0, url: f.url, have: fs.existsSync(path.join(d, safe(f.filename))) });
     if (depth < 2) for (const dep of v.dependencies || []) {
       if (!dep.project_id) continue;
-      if (dep.dependency_type === 'required') await walk(dep.project_id, undefined, depth + 1);
-      else if (dep.dependency_type === 'optional') optional.push({ projectId: dep.project_id });
+      if (dep.dependency_type === 'required') {
+        if (!deps) skipped.push({ projectId: dep.project_id });
+        else { try { await walk(dep.project_id, undefined, depth + 1); } catch { missing.push({ projectId: dep.project_id }); } }
+      } else if (dep.dependency_type === 'optional') optional.push({ projectId: dep.project_id });
       else if (dep.dependency_type === 'incompatible') incompatible.push({ projectId: dep.project_id });
     }
   }
   await walk(projectId, versionId, 0);
-  const ids = [...new Set([...items, ...optional, ...missing, ...incompatible].map(x => x.projectId))], P = {};
-  for (const x of await mr('/projects?ids=' + encodeURIComponent(JSON.stringify(ids)))) P[x.id] = x;
+  return { items, optional, missing, incompatible, skipped, deps };
+}
+ipcMain.handle('mr:install', async (_, o) => {
+  const plan = await resolveInstall(o), d = kdir(o.pid, o.kind), todo = plan.items.filter(x => !x.have);
+  const total = todo.reduce((s, x) => s + (x.size || 0), 0), byBytes = total > 0, opId = String(o.opId || 'install');
+  let done = 0, last = 0;
+  const emit = (label, force) => { const t = Date.now(); if (!force && t - last < 80) return; last = t; instProg({ id: opId, state: 'run', unit: byBytes ? 'bytes' : 'items', label, done: byBytes ? Math.max(0, done) : doneN, total: byBytes ? total : todo.length }); };
+  let doneN = 0; fs.mkdirSync(d, { recursive: true });
+  try {
+    for (const x of todo) {
+      emit(x.filename, true);
+      await download(x.url, path.join(d, safe(x.filename)), n => { done += n; emit(x.filename); });
+      doneN++; emit(x.filename, true); // точное значение после каждого файла, даже если частые события были пропущены
+    }
+  } finally { instProg({ id: opId, state: 'end' }); }
+  return [...plan.items.filter(x => !x.installed).map(x => x.filename)];
+});
+// Предпросмотр установки: что именно скачается вместе с модом
+ipcMain.handle('mr:plan', async (_, o) => {
+  const r = await resolveInstall(o);
+  const ids = [...new Set([...r.items, ...r.optional, ...r.missing, ...r.incompatible, ...r.skipped].map(x => x.projectId))], P = {};
+  if (ids.length) for (const x of await mr('/projects?ids=' + encodeURIComponent(JSON.stringify(ids)))) P[x.id] = x;
   const dec = x => ({ ...x, title: P[x.projectId]?.title || x.projectId, icon: P[x.projectId]?.icon_url });
-  return { items: items.map(dec), optional: optional.map(dec), missing: missing.map(dec), incompatible: incompatible.map(dec) };
+  return { items: r.items.map(dec), optional: r.optional.map(dec), missing: r.missing.map(dec), incompatible: r.incompatible.map(dec), skipped: r.skipped.map(dec), deps: r.deps };
 });
 // Своя картинка для сборки: обрезаем до квадрата 128×128
 ipcMain.handle('icon:pick', async () => {
@@ -626,13 +700,23 @@ ipcMain.handle('mr:modpack', async (_, { projectId, versionId, pid }) => {
   const f = v.files.find(x => x.primary) || v.files[0];
   if (!f || !/\.mrpack$/i.test(f.filename) || !String(f.url).startsWith('https://cdn.modrinth.com/')) throw new Error('В этой версии нет файла .mrpack');
   const r = await fetch(f.url); if (!r.ok) throw new Error('Modrinth: ' + r.status);
-  const m = await importMrpack(zipRead(Buffer.from(await r.arrayBuffer())), pid, o => win.webContents.send('impprog', o));
-  m.n = m.n || p.title; m.img = await iconData(p.icon_url);
-  return m;
+  const total = +r.headers.get('content-length') || f.size || 0, chunks = []; let got = 0, last = 0;
+  try {
+    if (r.body) {
+      const rd = r.body.getReader();
+      for (;;) { const { done, value } = await rd.read(); if (done) break; chunks.push(Buffer.from(value)); got += value.length; const t = Date.now(); if (t - last > 80) { last = t; instProg({ id: 'modpack', state: 'run', unit: 'bytes', label: 'Скачивание сборки', done: got, total }); } }
+      instProg({ id: 'modpack', state: 'run', unit: 'bytes', label: 'Скачивание сборки', done: got, total });
+    } else chunks.push(Buffer.from(await r.arrayBuffer()));
+    const m = await importMrpack(zipRead(Buffer.concat(chunks)), pid, o => { win.webContents.send('impprog', o); instProg({ id: 'modpack', state: 'run', unit: 'items', label: 'Установка файлов', done: o.done, total: o.total }); });
+    m.n = m.n || p.title; m.img = await iconData(p.icon_url);
+    return m;
+  } finally { instProg({ id: 'modpack', state: 'end' }); }
 });
 const hashMemo = new Map(), idCache = new Map();
 const sha1 = f => { const st = fs.statSync(f), k = f + st.size + st.mtimeMs; if (!hashMemo.has(k)) hashMemo.set(k, crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')); return hashMemo.get(k); };
-// Опознаёт файлы по хешу: название, иконка, проект и доступное обновление
+// Опознаёт файлы по хешу. Статус каждого файла:
+//   update  — есть новая версия;  latest — уже последняя;  nover — на Modrinth есть, но нет версии под эту игру/загрузчик;
+//   unknown — файла нет на Modrinth (проверить нельзя);  error — не удалось связаться с Modrinth;  known — опознан (обновления для этого типа не проверяются)
 ipcMain.handle('mr:identify', async (_, pid, kind, mc, loader) => {
   const d = kdir(pid, kind), re = kind === 'mods' ? /\.jar(\.disabled)?$/i : /\.zip$/i; let names = [];
   try { names = fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isFile() && re.test(e.name)).map(e => e.name); } catch { return []; }
@@ -643,21 +727,37 @@ ipcMain.handle('mr:identify', async (_, pid, kind, mc, loader) => {
   const cur = await mr('/version_files', { method: 'POST', body: JSON.stringify({ hashes, algorithm: 'sha1' }) });
   const ids = [...new Set(Object.values(cur).map(v => v.project_id))], P = {};
   if (ids.length) for (const x of await mr('/projects?ids=' + encodeURIComponent(JSON.stringify(ids)))) P[x.id] = x;
-  const upd = kind === 'mods' ? await mr('/version_files/update', { method: 'POST', body: JSON.stringify({ hashes, algorithm: 'sha1', loaders: ldrs(loader), game_versions: [mc] }) }).catch(() => ({})) : {};
-  const out = hs.filter(x => cur[x.h]).map(x => {
-    const pr = P[cur[x.h].project_id], u = upd[x.h], f = u && (u.files.find(y => y.primary) || u.files[0]);
-    return { name: x.n, project: cur[x.h].project_id, title: pr?.title, icon: pr?.icon_url, update: f && f.hashes.sha1 !== x.h ? { newName: f.filename + (/\.disabled$/i.test(x.n) ? '.disabled' : ''), url: f.url } : null };
+  let upd = {}, updFailed = false;
+  if (kind === 'mods' && Object.keys(cur).length) {
+    try { upd = await mr('/version_files/update', { method: 'POST', body: JSON.stringify({ hashes, algorithm: 'sha1', loaders: ldrs(loader), game_versions: [mc] }) }); } catch { updFailed = true; }
+  }
+  const out = hs.map(x => {
+    const cv = cur[x.h]; if (!cv) return { name: x.n, status: 'unknown' };
+    const pr = P[cv.project_id], u = upd[x.h], f = u && (u.files.find(y => y.primary) || u.files[0]);
+    const base = { name: x.n, project: cv.project_id, title: pr?.title, icon: pr?.icon_url, update: null };
+    if (kind !== 'mods') return { ...base, status: 'known' };
+    if (updFailed) return { ...base, status: 'error' };
+    if (!u || !f) return { ...base, status: 'nover' };
+    if (u.files.some(y => y.hashes?.sha1 === x.h)) return { ...base, status: 'latest' };
+    return { ...base, status: 'update', update: { newName: f.filename + (/\.disabled$/i.test(x.n) ? '.disabled' : ''), url: f.url, size: f.size || 0 } };
   });
-  idCache.set(sig, { t: Date.now(), v: out }); return out;
+  if (!updFailed) idCache.set(sig, { t: Date.now(), v: out });
+  return out;
 });
 ipcMain.handle('mr:apply', async (_, pid, items) => {
-  const d = kdir(pid, 'mods');
-  for (const it of items) {
-    if (!String(it.url).startsWith('https://cdn.modrinth.com/')) continue;
-    await download(it.url, path.join(d, safe(it.newName)));
-    if (it.newName !== it.name) fs.rmSync(path.join(d, safe(it.name)), { force: true });
-  }
-  return items.length;
+  const d = kdir(pid, 'mods'), list = items.filter(it => String(it.url).startsWith('https://cdn.modrinth.com/'));
+  const total = list.reduce((s, x) => s + (+x.size || 0), 0); let done = 0, doneN = 0, last = 0;
+  const emit = (label, force) => { const t = Date.now(); if (!force && t - last < 80) return; last = t; instProg({ id: 'update', state: 'run', unit: total ? 'bytes' : 'items', label, done: total ? Math.max(0, done) : doneN, total: total || list.length }); };
+  try {
+    for (const it of list) {
+      emit(it.newName, true);
+      await download(it.url, path.join(d, safe(it.newName)), n => { done += n; emit(it.newName); });
+      if (it.newName !== it.name) fs.rmSync(path.join(d, safe(it.name)), { force: true });
+      doneN++; emit(it.newName, true);
+    }
+  } finally { instProg({ id: 'update', state: 'end' }); }
+  idCache.clear();
+  return list.length;
 });
 ipcMain.handle('loader:versions', async (_, L, mc) => {
   L = L.toLowerCase();
@@ -711,6 +811,7 @@ const MRHOSTS = ['cdn.modrinth.com', 'github.com', 'raw.githubusercontent.com', 
 // Импорт модпака Modrinth (.mrpack): скачивает файлы с проверкой sha1 и распаковывает overrides
 async function importMrpack(es, pid, send) {
   const idx = JSON.parse(es.find(e => e.name === 'modrinth.index.json').get().toString('utf8'));
+  checkMc((idx.dependencies || {}).minecraft);
   const base = path.resolve(inst(pid)); fs.mkdirSync(base, { recursive: true });
   const within = rel => { const t = path.resolve(base, String(rel)); return t.startsWith(base + path.sep) ? t : null; };
   const files = (idx.files || []).filter(f => f.env?.client !== 'unsupported'), failed = []; let done = 0;
@@ -743,7 +844,10 @@ ipcMain.handle('profile:import', async (_, pid) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Nexora / Modrinth', extensions: ['zip', 'mrpack'] }] });
   if (r.canceled) return null;
   const es = zipRead(fs.readFileSync(r.filePaths[0])), m = es.find(e => e.name === 'nexora-profile.json');
-  if (es.some(e => e.name === 'modrinth.index.json')) return importMrpack(es, pid, o => win.webContents.send('impprog', o));
+  if (es.some(e => e.name === 'modrinth.index.json')) {
+    try { return await importMrpack(es, pid, o => { win.webContents.send('impprog', o); instProg({ id: 'modpack', state: 'run', unit: 'items', label: 'Установка файлов', done: o.done, total: o.total }); }); }
+    finally { instProg({ id: 'modpack', state: 'end' }); }
+  }
   if (!m) throw new Error('Это не архив сборки Nexora');
   const base = path.resolve(inst(pid));
   for (const e of es) {
@@ -751,7 +855,8 @@ ipcMain.handle('profile:import', async (_, pid) => {
     const t = path.resolve(base, e.name.slice(6)); if (!t.startsWith(base + path.sep)) continue;
     fs.mkdirSync(path.dirname(t), { recursive: true }); fs.writeFileSync(t, e.get());
   }
-  return JSON.parse(m.get().toString('utf8'));
+  const meta = JSON.parse(m.get().toString('utf8')); checkMc(meta.v);
+  return meta;
 });
 ipcMain.handle('profile:copy', (_, src, dst) => { if (running.has(src)) throw new Error('Сначала закройте игру'); if (fs.existsSync(inst(src))) fs.cpSync(inst(src), inst(dst), { recursive: true }); });
 const EXT = { mods: /\.jar$/i, resourcepacks: /\.zip$/i, shaderpacks: /\.zip$/i };
@@ -888,14 +993,14 @@ ipcMain.handle('rpc:set', (_, a) => {
   if (rpc.want) rpcConnect();
   rpcApply();
 });
-app.on('before-quit', () => rpc.sock?.destroy());
+app.on('before-quit', () => { rpc.sock?.destroy(); tray?.destroy(); tray = null; });
 
 /* ---------- Ярлык сборки и автозапуск ---------- */
 let pendingPid = (process.argv.find(a => a.startsWith('--launch=')) || '').slice(9) || null;
 const gotLock = app.requestSingleInstanceLock();
 app.on('second-instance', (_, argv) => {
   const a = argv.find(x => x.startsWith('--launch='));
-  if (win) { if (win.isMinimized()) win.restore(); win.focus(); if (a) win.webContents.send('autolaunch', a.slice(9)); }
+  if (win) { if (hiddenToTray) showFromTray(); else { if (win.isMinimized()) win.restore(); win.focus(); } if (a) win.webContents.send('autolaunch', a.slice(9)); }
 });
 ipcMain.handle('launch:pending', () => { const p = pendingPid; pendingPid = null; return p; });
 const pngToIco = (png, size) => { const h = Buffer.alloc(22); h.writeUInt16LE(1, 2); h.writeUInt16LE(1, 4); h[6] = size % 256; h[7] = size % 256; h.writeUInt16LE(1, 10); h.writeUInt16LE(32, 12); h.writeUInt32LE(png.length, 14); h.writeUInt32LE(22, 18); return Buffer.concat([h, png]); };
@@ -938,7 +1043,7 @@ ipcMain.handle('upd:install', () => autoUpdater?.quitAndInstall());
 
 app.whenReady().then(() => {
   if (!gotLock) { app.quit(); return; }
-  loadAcc(); loadEly(); loadActive();
+  accStore.load();
   win = new BrowserWindow({
     width: 1100, height: 720, minWidth: 720, minHeight: 560, title: 'Nexora Launcher', autoHideMenuBar: true,
     show: false, icon: path.join(__dirname, 'build', 'icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#141218' : '#FEF7FF',

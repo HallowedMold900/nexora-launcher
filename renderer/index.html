@@ -252,6 +252,50 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
 ::-webkit-scrollbar-button{display:none;width:0;height:0}
 ::-webkit-scrollbar-corner{background:transparent}
 .log{white-space:pre-wrap;word-break:break-word;resize:vertical;min-height:140px}
+
+/* Учётные записи: список как в Prism */
+.dlg .card.accwin{width:min(800px,100%)}
+.accwrap{display:grid;grid-template-columns:minmax(0,1fr) 214px;gap:16px;align-items:start}
+@media(max-width:720px){.accwrap{grid-template-columns:1fr}}
+.atable{background:var(--sc);border-radius:16px;overflow:hidden;min-height:132px}
+.ah,.ar{display:grid;grid-template-columns:28px 40px minmax(0,1fr) 104px 156px;align-items:center;gap:8px;padding:6px 12px}
+.ah{font-size:13px;color:var(--on-variant);border-bottom:1px solid var(--outline-v);padding-top:9px;padding-bottom:9px}
+.ar{cursor:pointer;min-height:50px;outline-offset:-2px}
+.ar:hover{background:var(--sc-high)}
+.ar.sel{background:var(--secondary-c);color:var(--on-secondary-c)}
+.ar.def .an{font-weight:600}
+.ar input[type=checkbox]{accent-color:var(--primary);width:18px;height:18px;margin:0;cursor:pointer}
+.ahd{width:32px;height:32px;image-rendering:pixelated;display:block}
+.an{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.at,.as{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.as.expired{color:#E8710A;font-weight:500}
+.abtns{display:flex;flex-direction:column;gap:2px}
+.abtns .btn.t{justify-content:center;text-align:center;width:100%;padding:9px 8px;font-size:14px}
+.abtns .btn.t[disabled]{opacity:.38;cursor:default}
+.abtns hr{border:0;border-top:1px solid var(--outline-v);margin:6px 0;width:100%}
+@media(max-width:560px){.ah,.ar{grid-template-columns:28px 40px minmax(0,1fr) 92px}.ah span:nth-child(5),.ar .as{display:none}}
+.av.hd{background:none;border-radius:0;overflow:visible}
+.av.hd img{width:32px;height:32px;image-rendering:pixelated;display:block}
+/* Прогресс установки */
+.iprog{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translate(-50%,180px);width:min(480px,calc(100% - 32px));background:var(--sc-high);border:1px solid var(--outline-v);border-radius:16px;padding:12px 16px;box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:6;transition:transform .25s}
+.iprog.on{transform:translate(-50%,0)}
+.iprog .it{display:flex;justify-content:space-between;gap:12px;font-size:14px;margin-bottom:8px}
+.iprog .it span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.iprog .it span:last-child{flex:none;color:var(--on-variant)}
+.iprog .bar i.ind{width:40%;animation:ipInd 1.1s ease-in-out infinite}
+@keyframes ipInd{0%{margin-left:-40%}100%{margin-left:100%}}
+/* Заглушки загрузки */
+.sk{background:linear-gradient(90deg,var(--sc-high) 25%,var(--sc-highest) 37%,var(--sc-high) 63%);background-size:400% 100%;animation:skAn 1.3s ease infinite;border-radius:8px}
+@keyframes skAn{0%{background-position:100% 50%}100%{background-position:0 50%}}
+.bcard.skc{pointer-events:none}
+@media (prefers-reduced-motion:reduce){.sk,.iprog .bar i.ind{animation:none}}
+/* Статус файла (обновления по хешу) */
+.chip.st{font-size:12px;padding:2px 8px;flex:none;white-space:nowrap}
+.chip.st.ok{background:rgba(46,125,50,.16);color:#2E7D32}
+.chip.st.up{background:var(--primary-c);color:var(--on-primary-c)}
+.chip.st.wn{background:rgba(232,113,10,.16);color:#B35400}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .chip.st.ok{color:#81C995}:root:not([data-theme="light"]) .chip.st.wn{color:#FFB77C}}
+:root[data-theme="dark"] .chip.st.ok{color:#81C995}:root[data-theme="dark"] .chip.st.wn{color:#FFB77C}
 </style>
 </head>
 <body>
@@ -317,6 +361,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
         <div class="field" style="margin:0;flex:1;min-width:200px"><input type="text" id="bq" placeholder="Поиск" aria-label="Поиск"></div>
         <div class="field" style="margin:0"><select id="bSort" aria-label="Сортировка"><option value="downloads">Популярные</option><option value="relevance">По релевантности</option><option value="newest">Новые</option><option value="updated">Обновлённые</option></select></div>
         <label id="bCompatW" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bCompat" checked style="accent-color:var(--primary)"><span>Только для моей сборки</span></label>
+        <label id="bDepsW" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bDeps" checked style="accent-color:var(--primary)"><span>Скачивать зависимости</span></label>
       </div>
       <div class="lgs" id="bCats" style="margin-top:12px"></div>
     </div>
@@ -350,6 +395,11 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
       <div class="card"><h2>Обновления</h2><p class="sub" id="verTxt" style="margin-bottom:8px"></p><p id="updTxt" style="margin-bottom:12px"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="updCheck">Проверить обновления</button><button class="btn" id="updGo" style="display:none">Скачать</button></div></div>
       <div class="card"><h2>Сеть</h2><p class="sub" style="margin-bottom:12px">Проверка доступа к серверам Mojang, Fabric, Modrinth, Microsoft и Ely.by.</p><button class="btn" id="netCheck">Проверить соединение</button><div id="netRes" style="margin-top:12px"></div></div>
       <div class="card" id="rpcCard" style="display:none"><h2>Discord</h2><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rpcOn" checked style="accent-color:var(--primary)"><span>Показывать мою активность в Discord</span></label></div>
+      <div class="card"><h2>Запуск игры и моды</h2>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="depsOn" checked style="accent-color:var(--primary)"><span>Скачивать зависимости модов</span></label>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="trayOn" style="accent-color:var(--primary)"><span>Прятать лаунчер в трей при запуске игры</span></label>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:12px;margin-left:26px"><input type="checkbox" id="trayBack" checked style="accent-color:var(--primary)"><span>Показывать лаунчер снова, когда игра закроется</span></label>
+      </div>
       <div class="card">
         <h2>Память</h2>
         <div class="row"><span>Выделенная ОЗУ</span><strong id="ramV">4 ГБ</strong></div>
@@ -376,12 +426,28 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
 </main>
 
 <div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dt">
-  <div class="card" style="max-height:90vh;overflow:auto">
-    <h2 id="dt">Аккаунты</h2>
-    <div id="accList" style="margin-bottom:8px"></div>
-    <div id="accAdd" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
-    <div id="msBox" style="display:none;margin-bottom:12px"><p class="sub">Введите этот код на странице Microsoft (она откроется в браузере):</p><div id="msCode" style="font:700 28px/1.4 ui-monospace,Menlo,monospace;letter-spacing:4px;margin:8px 0;user-select:all"></div><p class="sub" id="msState">Ожидание входа…</p></div>
-    <div id="elyBox" style="display:none;margin-bottom:12px">
+  <div class="card accwin" style="max-height:92vh;overflow:auto">
+    <h2 id="dt">Учётные записи</h2>
+    <div class="accwrap">
+      <div class="atable" id="accList" role="table" aria-label="Учётные записи"></div>
+      <div class="abtns">
+        <button class="btn t" id="abMs">Войти через Microsoft</button>
+        <button class="btn t" id="abEly">Войти через Ely.by</button>
+        <button class="btn t" id="abOff">Добавить автономную</button>
+        <hr>
+        <button class="btn t" id="abRef">Обновить</button>
+        <button class="btn t" id="abDel">Удалить</button>
+        <button class="btn t" id="abDef">Установить по умолчанию</button>
+        <button class="btn t" id="abUndef">Не использовать по умолчанию</button>
+        <button class="btn t" id="abUp">Переместить выше</button>
+        <button class="btn t" id="abDn">Переместить ниже</button>
+        <hr>
+        <button class="btn t" id="abSkin">Управление скинами</button>
+      </div>
+    </div>
+    <div id="offBox" style="display:none;margin-top:12px"><div class="field" style="margin-bottom:8px"><label for="offN">Ник автономного аккаунта</label><input type="text" id="offN" maxlength="16" autocomplete="off" spellcheck="false"></div><p class="sub" id="offState" style="margin-bottom:8px"></p><button class="btn" id="offGo">Добавить</button></div>
+    <div id="msBox" style="display:none;margin-top:12px"><p class="sub">Введите этот код на странице Microsoft (она откроется в браузере):</p><div id="msCode" style="font:700 28px/1.4 ui-monospace,Menlo,monospace;letter-spacing:4px;margin:8px 0;user-select:all"></div><p class="sub" id="msState">Ожидание входа…</p></div>
+    <div id="elyBox" style="display:none;margin-top:12px">
       <div id="elyOW" style="display:none;margin-bottom:12px"><button class="btn" id="elyOauth">Войти через браузер</button><p class="sub" id="elyOState" style="margin:8px 0"></p><p class="sub">или по логину и паролю:</p></div>
       <div class="field"><label for="elyU">Логин или e-mail Ely.by</label><input type="text" id="elyU" autocomplete="username"></div>
       <div class="field"><label for="elyP">Пароль</label><input type="password" id="elyP" autocomplete="current-password"></div>
@@ -389,8 +455,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
       <p class="sub" id="elyState" style="margin-bottom:8px"></p>
       <button class="btn" id="elyGo">Войти</button>
     </div>
-    <div class="field"><label for="nin">Ник для офлайн-режима</label><input type="text" id="nin" maxlength="16"></div>
-    <div class="acts"><button class="btn t" id="accClose">Закрыть</button><button class="btn" id="ok">Сохранить ник</button></div>
+    <div class="acts" style="margin-top:16px"><button class="btn t" id="accClose">Закрыть</button></div>
   </div>
 </div>
 <div class="dlg" id="pdlg" role="dialog" aria-modal="true"><div class="card" id="pBody" style="width:min(520px,100%);max-height:85vh;overflow:auto"></div></div>
@@ -399,6 +464,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
 <div class="dlg" id="ldlg" role="dialog" aria-modal="true"><div class="card" id="lBody" style="width:min(520px,100%);max-height:85vh;overflow:auto"></div></div>
 <div class="dlg" id="cdlg" role="dialog" aria-modal="true"><div class="card"><h2 id="cTitle"></h2><p class="sub" id="cText" style="margin-bottom:12px;word-break:break-word"></p><label id="cChkW" style="display:none;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="cChk" style="accent-color:var(--primary)"><span id="cChkT"></span></label><div class="acts"><button class="btn t" id="cNo">Отмена</button><button class="btn" id="cYes">Удалить</button></div></div></div>
 <div class="snack" id="snack" role="status"></div>
+<div class="iprog" id="iprog" role="status" aria-live="polite"><div class="it"><span id="ipL"></span><span id="ipP"></span></div><div class="bar"><i id="ipB"></i></div></div>
 
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -512,6 +578,50 @@ const I18N={
 "Версии старше 1.19 пока не поддерживаются":["Versions older than 1.19 are not supported yet","Версії старші за 1.19 поки не підтримуються"],
 "Java не найдена. Нужна Java {0}":["Java not found. Java {0} is required","Java не знайдено. Потрібна Java {0}"],
 "Загрузчик {0} недоступен для этой версии":["{0} is not available for this version","Завантажувач {0} недоступний для цієї версії"],
+"Некорректная версия Minecraft в сборке: {0}":["Invalid Minecraft version in the pack: {0}","Некоректна версія Minecraft у збірці: {0}"],
+"Выбранная Java не найдена в списке. Обновите список Java в настройках":["The selected Java is not in the list. Refresh the Java list in settings","Обрану Java не знайдено у списку. Оновіть список Java в налаштуваннях"],
+"Некорректный объём памяти":["Invalid memory amount","Некоректний обсяг пам'яті"],
+"Учётные записи":["Accounts","Облікові записи"],
+"Имя пользователя":["Username","Ім'я користувача"],
+"Тип":["Type","Тип"],
+"Статус":["Status","Статус"],
+"Готов":["Ready","Готовий"],
+"Требуется вход":["Sign-in required","Потрібен вхід"],
+"Автономная":["Offline","Автономний"],
+"Добавить автономную":["Add offline","Додати автономний"],
+"Установить по умолчанию":["Set as default","Зробити типовим"],
+"Не использовать по умолчанию":["Don't use by default","Не використовувати типово"],
+"Переместить выше":["Move up","Перемістити вище"],
+"Переместить ниже":["Move down","Перемістити нижче"],
+"Управление скинами":["Manage skins","Керування скінами"],
+"Ник автономного аккаунта":["Offline account nickname","Нік автономного облікового запису"],
+"Аккаунт добавлен":["Account added","Обліковий запис додано"],
+"Аккаунт удалён":["Account removed","Обліковий запис видалено"],
+"Удалить аккаунт:":["Remove account:","Видалити обліковий запис:"],
+"По умолчанию":["Default","Типовий"],
+"Нет аккаунта":["No account","Немає облікового запису"],
+"Нет аккаунтов. Добавьте автономную запись или войдите через Microsoft.":["No accounts. Add an offline account or sign in with Microsoft.","Немає облікових записів. Додайте автономний або увійдіть через Microsoft."],
+"Выберите аккаунт по умолчанию":["Choose a default account","Виберіть обліковий запис за замовчуванням"],
+"Ник: 3–16 символов, только латиница, цифры и _":["Nickname: 3–16 characters, Latin letters, digits and _ only","Нік: 3–16 символів, лише латиниця, цифри та _"],
+"Такой автономный аккаунт уже есть":["This offline account already exists","Такий автономний запис уже є"],
+"Аккаунт не найден":["Account not found","Обліковий запис не знайдено"],
+"Запуск игры и моды":["Game launch and mods","Запуск гри та моди"],
+"Скачивать зависимости модов":["Download mod dependencies","Завантажувати залежності модів"],
+"Скачивать зависимости":["Download dependencies","Завантажувати залежності"],
+"Прятать лаунчер в трей при запуске игры":["Hide the launcher to the tray when the game starts","Ховати лаунчер у трей під час запуску гри"],
+"Показывать лаунчер снова, когда игра закроется":["Show the launcher again when the game closes","Показувати лаунчер знову, коли гру закрито"],
+"Уже установлены (пропущены)":["Already installed (skipped)","Уже встановлені (пропущено)"],
+"Не будут скачаны (отключено в настройках)":["Won't be downloaded (disabled in settings)","Не буде завантажено (вимкнено в налаштуваннях)"],
+"уже установлен":["already installed","уже встановлено"],
+"Актуален":["Up to date","Актуальний"],
+"Есть обновление":["Update available","Є оновлення"],
+"Нет версии под эту сборку":["No version for this instance","Немає версії для цієї збірки"],
+"Неизвестен (нет на Modrinth)":["Unknown (not on Modrinth)","Невідомий (немає на Modrinth)"],
+"Не удалось проверить":["Couldn't check","Не вдалося перевірити"],
+"Установка":["Installing","Встановлення"],
+"Обновление":["Updating","Оновлення"],
+"Скачивание сборки":["Downloading pack","Завантаження збірки"],
+"Установка файлов":["Installing files","Встановлення файлів"],
 "Не удалось установить загрузчик (код {0})":["Loader installation failed (code {0})","Не вдалося встановити завантажувач (код {0})"],
 "Игра закрыта, код {0}":["Game closed, code {0}","Гру закрито, код {0}"]};
 function tr(s){
@@ -574,7 +684,7 @@ function relTime(ts){
 function renderRecent(){
   $("#recentWrap").style.display=profiles.length>1?"":"none";
   const L=profiles.map((p,i)=>({p,i})).sort((a,b)=>(b.p.last||0)-(a.p.last||0)).slice(0,8);
-  $("#recent").innerHTML=L.map(({p,i})=>`<button class="rc" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${p.v} · ${p.l}${RUN.has(p.id)?" · "+tr("Запущено"):""}</small></span></button>`).join("");
+  $("#recent").innerHTML=L.map(({p,i})=>`<button class="rc" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${esc(p.v)} · ${esc(p.l)}${RUN.has(p.id)?" · "+tr("Запущено"):""}</small></span></button>`).join("");
 }
 function renderHome(){
   queueMicrotask(updPlay);
@@ -584,7 +694,7 @@ function renderHome(){
   $("#hName").textContent=p.n;
   $("#hPic").innerHTML=p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l);
   $("#hPic").style.background=p.col&&!p.img?p.col:"";
-  $("#hMeta").innerHTML=`<span class="chip">${p.v}</span><span class="chip">${icon(p.l)}${p.l}${p.lv?" "+esc(p.lv):""}</span><span class="chip">${fmtMem(+(p.ram||$("#ram").value)||0)}</span>`;
+  $("#hMeta").innerHTML=`<span class="chip">${esc(p.v)}</span><span class="chip">${icon(p.l)}${esc(p.l)}${p.lv?" "+esc(p.lv):""}</span><span class="chip">${fmtMem(+(p.ram||$("#ram").value)||0)}</span>`;
   $("#hStat").textContent=tr("Последний запуск")+": "+(p.last?relTime(p.last):tr("никогда"))+" · "+tr("Время в игре")+": "+fmtDur(p.played||0);
   renderRecent();
 }
@@ -598,7 +708,7 @@ let PV="list",PQ="";
 function renderProfiles(){
   const q=PQ.toLowerCase();
   const L=profiles.map((p,i)=>({p,i})).filter(x=>!q||x.p.n.toLowerCase().includes(q)).sort((a,b)=>!!b.p.pin-!!a.p.pin);
-  $("#plist").innerHTML=L.map(({p,i})=>`<div class="prof${PV==="grid"?" tile":""}" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${p.v} · ${p.l}${RUN.has(p.id)?" · "+tr("Запущено"):""}</small></span><span class="pa"><button class="btn t ic${p.pin?" on":""}" data-a="pin" title="${tr("Закрепить")}" aria-label="${tr("Закрепить")}"><svg viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></button><button class="btn t" data-a="edit">${tr("Изменить")}</button><button class="btn t" data-a="del">${tr("Удалить")}</button></span></div>`).join("")||`<p class="sub">${tr("Здесь пока пусто")}</p>`;
+  $("#plist").innerHTML=L.map(({p,i})=>`<div class="prof${PV==="grid"?" tile":""}" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${esc(p.v)} · ${esc(p.l)}${RUN.has(p.id)?" · "+tr("Запущено"):""}</small></span><span class="pa"><button class="btn t ic${p.pin?" on":""}" data-a="pin" title="${tr("Закрепить")}" aria-label="${tr("Закрепить")}"><svg viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></button><button class="btn t" data-a="edit">${tr("Изменить")}</button><button class="btn t" data-a="del">${tr("Удалить")}</button></span></div>`).join("")||`<p class="sub">${tr("Здесь пока пусто")}</p>`;
 }
 function applyPV(){$("#plist").classList.toggle("grid",PV==="grid");$$("#pview button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.m===PV))}
 $("#pview").onclick=e=>{const b=e.target.closest("button");if(!b)return;PV=b.dataset.m;applyPV();renderProfiles();persist()};
@@ -680,15 +790,17 @@ async function renderTab(){
   body.innerHTML=`<div class="tb">${add?`<button class="btn" data-act="add">${tr("Добавить файлы")}</button><button class="btn" data-act="catalog">${tr("Найти в каталоге")}</button>`:""}<button class="btn t" data-act="open">${tr("Открыть папку")}</button></div>${k==="screenshots"?"":`<div class="tb"><div class="field" style="margin:0;flex:1;min-width:160px"><input type="text" id="fq" placeholder="${tr("Поиск")}" aria-label="${tr("Поиск")}"></div><div class="field" style="margin:0"><select id="fs" aria-label="${tr("Сортировка")}"><option value="name">${tr("По имени")}</option><option value="date">${tr("По дате")}</option><option value="size">${tr("По размеру")}</option></select></div></div>`}<div id="bulk"></div><div id="flist"></div>`;
   loadList(true);
 }
-let LST=[],SEL=new Set(),META={},FQ="",FS="name";
+let LST=[],SEL=new Set(),META={},FQ="",FS="name",META_LOADING=false;
+const ST_TXT={latest:["Актуален","ok"],update:["Есть обновление","up"],nover:["Нет версии под эту сборку","wn"],unknown:["Неизвестен (нет на Modrinth)","wn"],error:["Не удалось проверить","wn"]};
+const stChip=m=>{if(!m)return META_LOADING?`<span class="sk" style="width:76px;height:22px;flex:none;border-radius:11px"></span>`:"";const t=ST_TXT[m.status];return t?`<span class="chip st ${t[1]}" title="${esc(tr(t[0]))}">${esc(tr(t[0]))}</span>`:""};
 const fileKinds=["mods","resourcepacks","shaderpacks"];
 async function loadList(fresh){
   const p=profiles[cur],k=editTab;if(!$("#flist"))return;
   const L=await api.instList(p.id,k);if(k!==editTab||!$("#flist"))return;
-  LST=L;loadCounts();[...SEL].forEach(n=>{if(!L.some(f=>f.name===n))SEL.delete(n)});
+  LST=L;META_LOADING=fileKinds.includes(k)&&L.length>0;loadCounts();[...SEL].forEach(n=>{if(!L.some(f=>f.name===n))SEL.delete(n)});
   if(fresh){const b=$("#flist");b.classList.add("anim");setTimeout(()=>b.classList.remove("anim"),600)}
   drawList();
-  if(fileKinds.includes(k)&&L.length)api.mrIdentify(p.id,k,p.v,p.l).then(m=>{if(k!==editTab||profiles[cur]!==p)return;META=Object.fromEntries(m.map(x=>[x.name,x]));if(k==="mods"){UPDN=m.filter(x=>x.update).length;renderTabsBar()}drawList()}).catch(()=>{});
+  if(fileKinds.includes(k)&&L.length)api.mrIdentify(p.id,k,p.v,p.l).then(m=>{if(k!==editTab||profiles[cur]!==p)return;META=Object.fromEntries(m.map(x=>[x.name,x]));META_LOADING=false;if(k==="mods"){UPDN=m.filter(x=>x.update).length;renderTabsBar()}drawList()}).catch(()=>{META_LOADING=false;drawList()});
 }
 function drawList(){
   const box=$("#flist");if(!box)return;const k=editTab,empty=`<p class="sub">${tr("Здесь пока пусто")}</p>`;
@@ -698,7 +810,7 @@ function drawList(){
   const ups=LST.filter(f=>META[f.name]?.update);
   $("#bulk").innerHTML=(SEL.size?`<div class="tb"><strong>${tr("Выбрано")}: ${SEL.size}</strong>${k==="mods"?`<button class="btn t" data-act="bon">${tr("Включить")}</button><button class="btn t" data-act="boff">${tr("Выключить")}</button>`:""}<button class="btn t" data-act="bdel">${tr("Удалить")}</button><button class="btn t" data-act="bclr">${tr("Снять выделение")}</button></div>`:"")
     +(LST.length?`<div class="tb"><button class="btn t" data-act="ball">${tr("Выбрать все")}</button>${ups.length?`<button class="btn" data-act="updall">${tr("Обновить все")} (${ups.length})</button>`:""}</div>`:"");
-  box.innerHTML=L.length?L.map(f=>{const m=META[f.name];return `<div class="frow"><input type="checkbox" data-act="sel" data-name="${esc(f.name)}" ${SEL.has(f.name)?"checked":""} aria-label="select">${m?.icon||f.icon?`<img src="${esc(m?.icon||f.icon)}" width="40" height="40" alt="" style="border-radius:8px;flex:none;image-rendering:${f.icon?"pixelated":"auto"}">`:k==="worlds"?`<span class="wph"></span>`:""}<span class="grow" title="${esc(f.name)}"><strong>${esc(m?.title||f.label)}</strong>${m?.title?`<br><small>${esc(f.label)}</small>`:""}</span>${m?.update?`<button class="btn" data-act="upd1" data-name="${esc(f.name)}">${tr("Обновить")}</button>`:""}<small>${k==="worlds"?new Date(f.mtime).toLocaleDateString(LANG==="ru"?"ru-RU":LANG==="uk"?"uk-UA":"en-US"):fmtSize(f.size)}</small>${k==="mods"?`<input type="checkbox" class="tg" data-act="toggle" data-name="${esc(f.name)}" ${f.disabled?"":"checked"} aria-label="on">`:""}<button class="btn t" data-act="rm" data-name="${esc(f.name)}">${tr("Удалить")}</button></div>`}).join(""):empty;
+  box.innerHTML=L.length?L.map(f=>{const m=META[f.name];return `<div class="frow"><input type="checkbox" data-act="sel" data-name="${esc(f.name)}" ${SEL.has(f.name)?"checked":""} aria-label="select">${m?.icon||f.icon?`<img src="${esc(m?.icon||f.icon)}" width="40" height="40" alt="" style="border-radius:8px;flex:none;image-rendering:${f.icon?"pixelated":"auto"}">`:k==="worlds"?`<span class="wph"></span>`:""}<span class="grow" title="${esc(f.name)}"><strong>${esc(m?.title||f.label)}</strong>${m?.title?`<br><small>${esc(f.label)}</small>`:""}</span>${stChip(m)}${m?.update?`<button class="btn" data-act="upd1" data-name="${esc(f.name)}">${tr("Обновить")}</button>`:""}<small>${k==="worlds"?new Date(f.mtime).toLocaleDateString(LANG==="ru"?"ru-RU":LANG==="uk"?"uk-UA":"en-US"):fmtSize(f.size)}</small>${k==="mods"?`<input type="checkbox" class="tg" data-act="toggle" data-name="${esc(f.name)}" ${f.disabled?"":"checked"} aria-label="on">`:""}<button class="btn t" data-act="rm" data-name="${esc(f.name)}">${tr("Удалить")}</button></div>`}).join(""):empty;
 }
 $("#tabBody").onclick=async e=>{
   const p=profiles[cur],lb=e.target.closest("#loader button");
@@ -719,8 +831,8 @@ $("#tabBody").onclick=async e=>{
     else if(a==="bclr"){SEL.clear();drawList();return}
     else if(a==="bon"||a==="boff"){for(const f of LST)if(SEL.has(f.name)&&f.disabled===(a==="bon"))await api.instToggle(p.id,f.name);SEL.clear()}
     else if(a==="bdel"){if(!await askConfirm(tr("Удалить:"),tr("Выбрано")+": "+SEL.size))return;for(const f of [...SEL])await api.instRm(p.id,editTab,f);SEL.clear()}
-    else if(a==="upd1"){const m=META[n];await api.mrApply(p.id,[{name:n,newName:m.update.newName,url:m.update.url}])}
-    else if(a==="updall"){await api.mrApply(p.id,LST.filter(f=>META[f.name]?.update).map(f=>({name:f.name,newName:META[f.name].update.newName,url:META[f.name].update.url})));snack("Готово")}
+    else if(a==="upd1"){const m=META[n];await api.mrApply(p.id,[{name:n,newName:m.update.newName,url:m.update.url,size:m.update.size}])}
+    else if(a==="updall"){await api.mrApply(p.id,LST.filter(f=>META[f.name]?.update).map(f=>({name:f.name,newName:META[f.name].update.newName,url:META[f.name].update.url,size:META[f.name].update.size})));snack("Готово")}
     else if(a==="col")setP({col:el.dataset.v||undefined})
     else if(a==="imgreset")setP({img:undefined})
     else if(a==="img"){const u=await api.iconPick();if(!u)return;setP({img:u})}
@@ -766,10 +878,10 @@ api.on("log",t=>log(tr(t)));
 $("#play").onclick=async()=>{
   if(running)return;const p=profiles[cur];if(!p){$("#addP").click();return}if(RUN.has(p.id)){api.stop(p.id);return}
     running=true;$("#play").disabled=true;updPresence();$("#playTxt").textContent=tr("Загрузка…");$("#prog").classList.add("on");
-  try{await api.launch({id:p.v,pid:p.id,name:p.n,nick:OFFN,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||$("#java").value,ww:p.ww,wh:p.wh,fullscreen:!!p.fullscreen});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
-  catch(e){log(tr("Ошибка: ")+tr(errText(e)));snack("Не удалось запустить, подробности в консоли")}
+  try{await api.launch({id:p.v,pid:p.id,name:p.n,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||$("#java").value,ww:p.ww,wh:p.wh,fullscreen:!!p.fullscreen});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
+  catch(e){log(tr("Ошибка: ")+tr(errText(e)));if(/аккаунт по умолчанию/.test(errText(e))){snack(tr(errText(e)));accOpen()}else snack("Не удалось запустить, подробности в консоли")}
   setTimeout(()=>{running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");$("#barI").style.width="0"},2000)};
-async function persist(){await api.setConfig({profiles,cur,nick:OFFN,ram:$("#ram").value,jvm:$("#jvm").value,java:$("#java").value,lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,v:2})}
+async function persist(){await api.setConfig({profiles,cur,deps:$("#depsOn").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:$("#java").value,lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,v:2})}
 
 /* Настройки */
 $("#ram").oninput=e=>{e.target.value=e.target.value.replace(/\D/g,"");updMem();renderHome();persist()};
@@ -782,48 +894,132 @@ $$("#theme button").forEach(b=>b.onclick=()=>{
 let ACC=null,UPD=[],TEXH=64;
 const COLORS=["#6750A4","#B3261E","#E8710A","#2E7D32","#0B8043","#1A73E8","#C2185B","#5F6368"];
 const dlg=$("#dlg");
-let OFFN="Steve";
-const chip=()=>{const n=ACC?ACC.name:OFFN;$("#nick").textContent=n;$("#av").textContent=(n||"?")[0].toUpperCase()};
-function setAcc(a){ACC=a;chip()}
-const ATYPE={ms:"Microsoft",ely:"Ely.by"};
-async function accRender(){
-  let L={active:"offline"};try{L=await api.authList()}catch(e){}
-  const row=(t,name,out)=>`<div class="arow"><input type="radio" name="accsel" data-t="${t}" ${L.active===t?"checked":""} aria-label="${esc(name)}"><span class="grow"><strong>${esc(name)}</strong> <small>${t==="offline"?tr("Офлайн"):ATYPE[t]}</small></span>${out?`<button class="btn t" data-out="${t}">${tr("Выйти")}</button>`:""}</div>`;
-  $("#accList").innerHTML=row("offline",OFFN,false)+(L.ms?row("ms",L.ms,true):"")+(L.ely?row("ely",L.ely,true):"");
-  $("#accAdd").innerHTML=(L.ms?"":`<button class="btn" data-add="ms">${tr("Войти через Microsoft")}</button>`)+(L.ely?"":`<button class="btn" data-add="ely">${tr("Войти через Ely.by")}</button>`);
-  $("#nin").value=OFFN;
+let ACCS={active:null,list:[]},ASEL=null;
+const ATYPE={ms:"Microsoft",ely:"Ely.by",offline:"Автономная"};
+const actRec=()=>ACCS.list.find(a=>a.id===ACCS.active)||null;
+/* Аватарка = лицо 8×8 + слой шапки/волос (он чуть крупнее лица, как в игре), без сглаживания */
+const HEADS=new Map();
+function procHead(name){
+  const k="p:"+name;if(HEADS.has(k))return HEADS.get(k);
+  let n=0;for(const ch of String(name))n=(n*31+ch.charCodeAt(0))>>>0;
+  const hair=`hsl(${n%360} 35% 28%)`,skin=["#C79A7B","#E0B99B","#9C6B4E","#F1C9A8"][(n>>>8)%4];
+  const c=document.createElement("canvas");c.width=c.height=72;const x=c.getContext("2d");
+  x.fillStyle=skin;x.fillRect(4,4,64,64);
+  x.fillStyle=hair;x.fillRect(4,4,64,16);x.fillRect(4,20,8,8);x.fillRect(60,20,8,8);
+  x.fillStyle="#fff";x.fillRect(12,36,16,8);x.fillRect(44,36,16,8);
+  x.fillStyle="#3B3B6B";x.fillRect(20,36,8,8);x.fillRect(44,36,8,8);
+  x.fillStyle="rgba(0,0,0,.28)";x.fillRect(28,52,16,8);
+  const u=c.toDataURL();HEADS.set(k,u);return u;
 }
-$("#acct").onclick=()=>{$("#msBox").style.display="none";$("#elyBox").style.display="none";accRender();dlg.classList.add("on")};
+function skinToHead(img){
+  const s=img.naturalWidth/64,H=img.naturalHeight;if(!(s>=1)||H<32*s)return null;
+  const c=document.createElement("canvas");c.width=c.height=72;const x=c.getContext("2d");x.imageSmoothingEnabled=false;
+  x.drawImage(img,8*s,8*s,8*s,8*s,4,4,64,64);
+  let hat=true;
+  if(H<64*s){ // старый формат 64×32: игра отбрасывает слой шапки, если он целиком непрозрачный
+    const t=document.createElement("canvas");t.width=32*s;t.height=16*s;const tx=t.getContext("2d");
+    tx.drawImage(img,32*s,0,32*s,16*s,0,0,32*s,16*s);const d=tx.getImageData(0,0,t.width,t.height).data;
+    hat=false;for(let i=3;i<d.length;i+=4)if(d[i]<128){hat=true;break}
+  }
+  if(hat)x.drawImage(img,40*s,8*s,8*s,8*s,0,0,72,72);
+  return c.toDataURL();
+}
+async function headFor(a){
+  const key=a.skin&&a.skin.url?a.skin.url:null;
+  if(key&&HEADS.has(key))return HEADS.get(key);
+  if(!key)return procHead(a.name);
+  try{
+    const d=await api.imgFetch(key);
+    const u=await new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(skinToHead(im));im.onerror=rej;im.src=d});
+    if(u){HEADS.set(key,u);return u}
+  }catch(e){}
+  return procHead(a.name);
+}
+function setAvatar(el,a){
+  if(!a){el.classList.remove("hd");el.textContent="?";return}
+  el.classList.add("hd");
+  let im=el.querySelector("img");if(!im){el.textContent="";im=document.createElement("img");im.alt="";el.appendChild(im)}
+  const key=a.id+"|"+(a.skin&&a.skin.url||"");el.dataset.k=key;im.src=procHead(a.name);
+  headFor(a).then(u=>{if(el.dataset.k===key)im.src=u});
+}
+const chip=()=>{const a=actRec();$("#nick").textContent=a?a.name:tr("Нет аккаунта");setAvatar($("#av"),a)};
+async function accLoad(){try{ACCS=await api.accList()}catch(e){}chip()}
+function setAcc(a){ACC=a}
+const aSt=a=>a.state==="expired"?"⚠ "+tr("Требуется вход"):tr("Готов");
+function accRender(){
+  const L=ACCS.list;if(!L.some(a=>a.id===ASEL))ASEL=ACCS.active||(L[0]||{}).id||null;
+  $("#accList").innerHTML=`<div class="ah" aria-hidden="true"><span></span><span></span><span>${tr("Имя пользователя")}</span><span>${tr("Тип")}</span><span>${tr("Статус")}</span></div>`
+    +(L.length?L.map(a=>`<div class="ar${a.id===ASEL?" sel":""}${a.id===ACCS.active?" def":""}" data-id="${esc(a.id)}" role="row" tabindex="0"><input type="checkbox" class="adef" ${a.id===ACCS.active?"checked":""} aria-label="${esc(tr("По умолчанию"))}"><img class="ahd" data-id="${esc(a.id)}" src="${procHead(a.name)}" alt=""><span class="an" title="${esc(a.name)}">${esc(a.name)}</span><span class="at">${esc(tr(ATYPE[a.type]))}</span><span class="as ${esc(a.state)}">${esc(aSt(a))}</span></div>`).join("")
+    :`<p class="sub" style="padding:16px">${tr("Нет аккаунтов. Добавьте автономную запись или войдите через Microsoft.")}</p>`);
+  $$("#accList .ahd").forEach(im=>{const a=L.find(x=>x.id===im.dataset.id);if(a)headFor(a).then(u=>{if(im.isConnected)im.src=u})});
+  const i=L.findIndex(a=>a.id===ASEL),s=L[i],isDef=!!s&&s.id===ACCS.active,dis=(id,v)=>{$(id).disabled=!!v};
+  dis("#abRef",!s||s.type==="offline");dis("#abDel",!s);dis("#abDef",!s||isDef);dis("#abUndef",!isDef);
+  dis("#abUp",i<=0);dis("#abDn",i<0||i>=L.length-1);dis("#abSkin",!s||s.type==="offline");
+}
+async function accOpen(){
+  for(const id of ["#msBox","#elyBox","#offBox"])$(id).style.display="none";
+  $("#accList").innerHTML=`<div class="ah" aria-hidden="true"><span></span><span></span><span>${tr("Имя пользователя")}</span><span>${tr("Тип")}</span><span>${tr("Статус")}</span></div>`+[0,1].map(()=>`<div class="ar" aria-hidden="true"><span></span><span class="sk" style="width:32px;height:32px"></span><span class="sk" style="height:14px;width:60%"></span><span class="sk" style="height:12px;width:70%"></span><span class="sk" style="height:12px;width:60%"></span></div>`).join("");
+  dlg.classList.add("on");await accLoad();ASEL=ACCS.active;accRender();
+}
+async function accSetDef(id){
+  const r=await api.accSelect(id);ACCS=r.list;setAcc(r.view);SK.picked=false;chip();persist();accRender();
+}
+const accMv=async d=>{try{ACCS=await api.accMove(ASEL,d)}catch(e){snack(errText(e))}accRender()};
+$("#acct").onclick=accOpen;
 $("#accClose").onclick=()=>{api.authCancel();dlg.classList.remove("on")};
 $("#accList").onclick=async e=>{
-  const r=e.target.closest("input[data-t]"),o=e.target.closest("[data-out]");
-  try{
-    if(r){setAcc(await api.authSelect(r.dataset.t));SK.picked=false;persist()}
-    else if(o){setAcc(await api.authLogout(o.dataset.out));SK.picked=false;snack("Вы вышли из аккаунта");accRender()}
-  }catch(er){snack(errText(er))}
+  const row=e.target.closest(".ar");if(!row||!row.dataset.id)return;
+  ASEL=row.dataset.id;
+  if(e.target.classList.contains("adef")){try{await accSetDef(e.target.checked?row.dataset.id:null)}catch(er){snack(errText(er));accRender()}return}
+  accRender();
 };
-$("#accAdd").onclick=e=>{
-  const b=e.target.closest("[data-add]");if(!b)return;
-  if(b.dataset.add==="ms")msLogin();else{$("#elyBox").style.display="";$("#elyTW").style.display="none";$("#elyState").textContent="";$("#elyOState").textContent="";api.elyInfo().then(i=>{$("#elyOW").style.display=i.oauth?"":"none"}).catch(()=>{});$("#elyU").focus()}
+$("#accList").onkeydown=e=>{
+  const row=e.target.closest(".ar");if(!row||!row.dataset.id)return;
+  const L=ACCS.list,i=L.findIndex(a=>a.id===row.dataset.id);
+  if(e.key==="Enter"||e.key===" "){if(e.target.classList.contains("adef"))return;e.preventDefault();ASEL=row.dataset.id;accRender()}
+  else if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();const j=Math.max(0,Math.min(L.length-1,i+(e.key==="ArrowDown"?1:-1)));ASEL=L[j].id;accRender();const n=$(`#accList .ar[data-id="${CSS.escape(ASEL)}"]`);if(n)n.focus()}
 };
-$("#ok").onclick=()=>{OFFN=$("#nin").value.trim()||"Steve";chip();persist();snack(tr("Ник сохранён: ")+OFFN);accRender()};
+$("#abMs").onclick=()=>msLogin();
+$("#abEly").onclick=()=>{$("#msBox").style.display="none";$("#elyBox").style.display="";$("#elyTW").style.display="none";$("#elyState").textContent="";$("#elyOState").textContent="";api.elyInfo().then(i=>{$("#elyOW").style.display=i.oauth?"":"none"}).catch(()=>{});$("#elyU").focus()};
+$("#abOff").onclick=()=>{const b=$("#offBox"),open=b.style.display==="none";b.style.display=open?"":"none";$("#offState").textContent="";if(open)$("#offN").focus()};
+$("#offGo").onclick=async()=>{
+  try{ACCS=await api.accAddOffline($("#offN").value);$("#offN").value="";$("#offBox").style.display="none";snack(tr("Аккаунт добавлен"));chip();persist();ASEL=ACCS.list[ACCS.list.length-1].id;accRender()}
+  catch(e){$("#offState").textContent=tr(errText(e))}
+};
+$("#offN").onkeydown=e=>{if(e.key==="Enter")$("#offGo").click()};
+$("#abRef").onclick=async()=>{
+  $("#abRef").disabled=true;
+  try{ACCS=await api.accRefresh(ASEL);snack(tr("Готово"))}catch(e){snack(tr(errText(e)));await accLoad()}
+  chip();accRender();
+};
+$("#abDel").onclick=async()=>{
+  const a=ACCS.list.find(x=>x.id===ASEL);if(!a)return;
+  if(!await askConfirm(tr("Удалить аккаунт:"),a.name))return;
+  try{const r=await api.accRemove(a.id);ACCS=r.list;setAcc(r.view);SK.picked=false;chip();persist();snack(tr("Аккаунт удалён"))}catch(e){snack(errText(e))}
+  accRender();
+};
+$("#abDef").onclick=()=>accSetDef(ASEL).catch(e=>snack(errText(e)));
+$("#abUndef").onclick=()=>accSetDef(null).catch(e=>snack(errText(e)));
+$("#abUp").onclick=()=>accMv(-1);$("#abDn").onclick=()=>accMv(1);
+$("#abSkin").onclick=async()=>{try{if(ASEL!==ACCS.active)await accSetDef(ASEL);api.authCancel();dlg.classList.remove("on");show("skins")}catch(e){snack(errText(e))}};
 api.on("authcode",c=>{$("#msCode").textContent=c.code});
+async function afterLogin(a){setAcc(a);SK.picked=false;await accLoad();ASEL=ACCS.active;persist();snack(tr("Вы вошли как ")+a.name);accRender()}
 async function msLogin(){
-  $("#msBox").style.display="";$("#msCode").textContent="…";$("#msState").textContent=tr("Ожидание входа…");
-  try{const a=await api.authLogin();setAcc(a);SK.picked=false;snack(tr("Вы вошли как ")+a.name);$("#msBox").style.display="none";accRender()}
+  $("#elyBox").style.display="none";$("#msBox").style.display="";$("#msCode").textContent="…";$("#msState").textContent=tr("Ожидание входа…");
+  try{const a=await api.authLogin();$("#msBox").style.display="none";await afterLogin(a)}
   catch(e){const t=tr(errText(e));$("#msState").textContent=t;log(t)}
 }
 $("#elyGo").onclick=async()=>{
   $("#elyGo").disabled=true;$("#elyState").textContent=tr("Проверка…");
   try{
     const a=await api.elyLogin({username:$("#elyU").value.trim(),password:$("#elyP").value,totp:$("#elyT").value.trim()});
-    setAcc(a);SK.picked=false;$("#elyP").value="";$("#elyT").value="";$("#elyBox").style.display="none";snack(tr("Вы вошли как ")+a.name);accRender();
+    $("#elyP").value="";$("#elyT").value="";$("#elyBox").style.display="none";await afterLogin(a);
   }catch(e){const m=errText(e);if(m==="Нужен код двухфакторной защиты Ely.by")$("#elyTW").style.display="";$("#elyState").textContent=tr(m)}
   finally{$("#elyGo").disabled=false}
 };
 $("#elyOauth").onclick=async()=>{
   $("#elyOauth").disabled=true;$("#elyOState").textContent=tr("Подтвердите вход в браузере…");
-  try{const a=await api.elyOAuth();setAcc(a);SK.picked=false;$("#elyBox").style.display="none";snack(tr("Вы вошли как ")+a.name);accRender()}
+  try{const a=await api.elyOAuth();$("#elyBox").style.display="none";await afterLogin(a)}
   catch(e){$("#elyOState").textContent=tr(errText(e))}
   finally{$("#elyOauth").disabled=false}
 };
@@ -831,7 +1027,7 @@ dlg.onclick=e=>{if(e.target===dlg){api.authCancel();dlg.classList.remove("on")}}
 document.onkeydown=e=>{if(e.key==="Escape"){api.authCancel();dlg.classList.remove("on")}};
 $("#impP").onclick=async()=>{
   try{const id="p"+Date.now().toString(36),m=await api.profileImport(id);if(!m)return;
-    profiles.push({id,n:String(m.n||"").slice(0,60)||tr("Новая сборка"),v:String(m.v),l:LOADERS.includes(m.l)?m.l:"Vanilla",lv:String(m.lv||""),col:/^#[0-9a-f]{6}$/i.test(m.col)?m.col:undefined,img:/^data:image\/png;base64,[A-Za-z0-9+\/=]{1,300000}$/.test(m.img||"")?m.img:undefined});
+    profiles.push({id,n:String(m.n||"").slice(0,60)||tr("Новая сборка"),v:/^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/.test(String(m.v))?String(m.v):"1.21",l:LOADERS.includes(m.l)?m.l:"Vanilla",lv:String(m.lv||""),col:/^#[0-9a-f]{6}$/i.test(m.col)?m.col:undefined,img:/^data:image\/png;base64,[A-Za-z0-9+\/=]{1,300000}$/.test(m.img||"")?m.img:undefined});
     cur=profiles.length-1;persist();renderProfiles();renderHome();snack(m.failed&&m.failed.length?tr("Не удалось скачать файлов: ")+m.failed.length:"Готово")}catch(e){snack(errText(e))}finally{$("#impStat").textContent=""}
 };
 
@@ -972,9 +1168,10 @@ async function loadCats(){
 }
 const bBtn=id=>B.inst.has(id)?`<button class="btn t" disabled>✓ ${tr("Установлено")}</button>`:`<button class="btn" data-i="${esc(id)}">${tr(B.kind==="modpacks"?"Установить сборку":"Установить")}</button>`;
 const bCard=h=>`<div class="bcard" data-id="${esc(h.id)}"><div class="top">${h.icon?`<img src="${esc(h.icon)}" alt="" loading="lazy">`:`<div class="ph">${esc(h.title[0])}</div>`}<div style="min-width:0"><strong>${esc(h.title)}</strong><div class="sub" style="font-size:13px">${esc(h.author)}</div></div></div><div class="d">${esc(h.desc)}</div><div class="m"><span>⬇ ${fmtNum(h.dl)}</span><span class="bb">${bBtn(h.id)}</span></div></div>`;
+const skCards=n=>Array.from({length:n},()=>`<div class="bcard skc" aria-hidden="true"><div class="top"><div class="sk" style="width:48px;height:48px;flex:none;border-radius:12px"></div><div style="flex:1;min-width:0"><div class="sk" style="height:14px;width:70%;margin-bottom:8px"></div><div class="sk" style="height:11px;width:40%"></div></div></div><div class="d"><div class="sk" style="height:11px;margin:6px 0"></div><div class="sk" style="height:11px;width:80%"></div></div><div class="m"><div class="sk" style="height:32px;width:100px;border-radius:16px"></div></div></div>`).join("");
 async function bSearch(reset){
   const p=bProf();if(!p&&B.kind!=="modpacks")return;const t=++B.t;
-  if(reset){B.offset=0;$("#bRes").innerHTML=`<p class="sub">${tr("Загрузка…")}</p>`;$("#bMore").style.display="none"}
+  if(reset){B.offset=0;$("#bRes").innerHTML=skCards(8);$("#bMore").style.display="none"}
   try{
     const r=await api.mrSearch({kind:B.kind,q:$("#bq").value,mc:p?.v,loader:p?.l,sort:$("#bSort").value,cats:[...B.cats],offset:B.offset,compat:B.kind!=="modpacks"&&$("#bCompat").checked});
     if(t!==B.t)return;
@@ -985,19 +1182,22 @@ async function bSearch(reset){
 }
 async function bInstalled(){
   const p=bProf();B.inst=new Set();if(!p||B.kind==="modpacks")return;
-  try{B.inst=new Set((await api.mrIdentify(p.id,B.kind,p.v,p.l)).map(x=>x.project))}catch(e){}
-  $$("#bRes .bcard").forEach(c=>{c.querySelector(".bb").innerHTML=bBtn(c.dataset.id)});
+  try{B.inst=new Set((await api.mrIdentify(p.id,B.kind,p.v,p.l)).filter(x=>x.project).map(x=>x.project))}catch(e){}
+  $$("#bRes .bcard:not(.skc)").forEach(c=>{c.querySelector(".bb").innerHTML=bBtn(c.dataset.id)});
 }
 let LRES=null;
 async function bPlan(id,versionId){
   const p=bProf();snack("Загрузка…");
-  const r=await api.mrPlan({pid:p.id,kind:B.kind,projectId:id,versionId,mc:p.v,loader:p.l});
-  if(r.items.length<2&&!r.optional.length&&!r.missing.length&&!r.incompatible.length)return true;
-  const row=x=>`<div class="frow">${x.icon?`<img src="${esc(x.icon)}" width="32" height="32" alt="" style="border-radius:8px;flex:none">`:""}<span class="grow"><strong>${esc(x.title)}</strong><br><small>${esc(x.filename||"")}</small></span>${x.have?`<small>${tr("уже есть")}</small>`:x.size?`<small>${fmtSize(x.size)}</small>`:""}</div>`;
+  const r=await api.mrPlan({pid:p.id,kind:B.kind,projectId:id,versionId,mc:p.v,loader:p.l,deps:$("#depsOn").checked});
+  const sk=r.skipped||[];
+  if(r.items.length<2&&!r.optional.length&&!r.missing.length&&!r.incompatible.length&&!sk.length)return true;
+  const row=x=>`<div class="frow">${x.icon?`<img src="${esc(x.icon)}" width="32" height="32" alt="" style="border-radius:8px;flex:none">`:""}<span class="grow"><strong>${esc(x.title)}</strong><br><small>${esc(x.filename||"")}</small></span>${x.have?`<small>${tr(x.installed?"уже установлен":"уже есть")}</small>`:x.size?`<small>${fmtSize(x.size)}</small>`:""}</div>`;
   const need=r.items.filter(x=>!x.have),total=need.reduce((a,x)=>a+(x.size||0),0);
   const sec=(t,h)=>h?`<h3 style="font-size:15px;font-weight:500;margin:14px 0 4px">${t}</h3>${h}`:"";
   $("#lBody").innerHTML=`<h2>${tr("Предпросмотр установки")}</h2><p class="sub">${tr("Будет скачано")}: ${need.length} · ${fmtSize(total)}</p>`+row(r.items[0])
-    +sec(tr("Зависимости (установятся автоматически)"),r.items.slice(1).map(row).join(""))
+    +sec(tr("Зависимости (установятся автоматически)"),r.items.slice(1).filter(x=>!x.have).map(row).join(""))
+    +sec(tr("Уже установлены (пропущены)"),r.items.slice(1).filter(x=>x.have).map(row).join(""))
+    +sec(tr("Не будут скачаны (отключено в настройках)"),sk.map(row).join(""))
     +sec(tr("Рекомендуется (не установится автоматически)"),r.optional.map(row).join(""))
     +sec(tr("Нет подходящей версии для зависимости"),r.missing.map(row).join(""))
     +sec(tr("Несовместимо с этим модом"),r.incompatible.map(row).join(""))
@@ -1011,25 +1211,23 @@ async function bInstall(id,versionId,btn){
   const p=bProf();if(btn)btn.disabled=true;
   try{
     if(!await bPlan(id,versionId)){if(btn)btn.disabled=false;return false}
-    snack("Установка…");
-    const r=await api.mrInstall({pid:p.id,kind:B.kind,projectId:id,versionId,mc:p.v,loader:p.l});B.inst.add(id);snack(tr("Установлено файлов: ")+r.length);
-    $$("#bRes .bcard").forEach(c=>{if(c.dataset.id===id)c.querySelector(".bb").innerHTML=bBtn(id)});bInstalled();return true;
+    const r=await api.mrInstall({pid:p.id,kind:B.kind,projectId:id,versionId,mc:p.v,loader:p.l,deps:$("#depsOn").checked});B.inst.add(id);snack(tr("Установлено файлов: ")+r.length);
+    $$("#bRes .bcard:not(.skc)").forEach(c=>{if(c.dataset.id===id)c.querySelector(".bb").innerHTML=bBtn(id)});bInstalled();return true;
   }catch(e){snack(errText(e));if(btn)btn.disabled=false;return false}
 }
-const bKindUi=()=>{const m=B.kind==="modpacks";$("#bTargetW").style.display=m?"none":"";$("#bCompatW").style.display=m?"none":""};
+const bKindUi=()=>{const m=B.kind==="modpacks";$("#bDepsW").style.display=B.kind==="mods"?"":"none";$("#bTargetW").style.display=m?"none":"";$("#bCompatW").style.display=m?"none":""};
 async function bModpack(id,versionId,btn){
   if(btn)btn.disabled=true;const pid="p"+Date.now().toString(36);
   try{
-    snack("Установка…");
     const m=await api.mrModpack({projectId:id,versionId,pid});
-    profiles.push({id:pid,n:String(m.n||"").slice(0,60)||tr("Новая сборка"),v:String(m.v),l:LOADERS.includes(m.l)?m.l:"Vanilla",lv:String(m.lv||""),img:/^data:image\/png;base64,[A-Za-z0-9+\/=]{1,300000}$/.test(m.img||"")?m.img:undefined});
+    profiles.push({id:pid,n:String(m.n||"").slice(0,60)||tr("Новая сборка"),v:/^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/.test(String(m.v))?String(m.v):"1.21",l:LOADERS.includes(m.l)?m.l:"Vanilla",lv:String(m.lv||""),img:/^data:image\/png;base64,[A-Za-z0-9+\/=]{1,300000}$/.test(m.img||"")?m.img:undefined});
     cur=profiles.length-1;persist();renderProfiles();renderHome();
     snack(m.failed&&m.failed.length?tr("Не удалось скачать файлов: ")+m.failed.length:"Сборка создана");return true;
   }catch(e){snack(errText(e));return false}
   finally{if(btn)btn.disabled=false;$("#bStat").textContent=""}
 }
 async function openProject(id){
-  const p=bProf(),d=$("#pdlg"),b=$("#pBody");b.innerHTML=`<p class="sub">${tr("Загрузка…")}</p>`;d.classList.add("on");
+  const p=bProf(),d=$("#pdlg"),b=$("#pBody");b.innerHTML=`<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><div class="sk" style="width:64px;height:64px;border-radius:14px;flex:none"></div><div style="flex:1"><div class="sk" style="height:18px;width:60%;margin-bottom:8px"></div><div class="sk" style="height:12px;width:35%"></div></div></div><div class="sk" style="height:12px;margin-bottom:8px"></div><div class="sk" style="height:12px;width:75%;margin-bottom:16px"></div><div class="sk" style="height:44px;border-radius:12px"></div>`;d.classList.add("on");
   try{
     const r=await api.mrProject({id,kind:B.kind,mc:p?.v,loader:p?.l,compat:B.kind!=="modpacks"&&$("#bCompat").checked}),has=B.inst.has(r.id);
     b.innerHTML=`<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">${r.icon?`<img src="${esc(r.icon)}" width="64" height="64" alt="" style="border-radius:14px">`:""}<div><h2 style="margin:0">${esc(r.title)}</h2><div class="sub" style="font-size:13px">⬇ ${fmtNum(r.dl)} · ♥ ${fmtNum(r.follows)}</div></div></div>
@@ -1175,14 +1373,34 @@ $("#hist").onclick=async e=>{
   }catch(er){snack(errText(er))}
 };
 
+
+/* Настройки: зависимости модов и трей */
+const setDeps=v=>{$("#depsOn").checked=$("#bDeps").checked=v;persist()};
+$("#depsOn").onchange=()=>setDeps($("#depsOn").checked);
+$("#bDeps").onchange=()=>setDeps($("#bDeps").checked);
+$("#trayOn").onchange=()=>{$("#trayBack").disabled=!$("#trayOn").checked;persist()};
+$("#trayBack").onchange=persist;
+/* Прогресс установки модов, ресурсов, шейдеров и модпаков */
+const IPK={install:"Установка",update:"Обновление"};
+api.on("instprog",o=>{
+  const box=$("#iprog");
+  if(o.state==="end"){box.classList.remove("on");$("#ipB").classList.remove("ind");return}
+  box.classList.add("on");
+  const bytes=o.unit==="bytes",known=o.total>0,pc=known?Math.max(0,Math.min(100,Math.round(o.done/o.total*100))):0,b=$("#ipB");
+  b.classList.toggle("ind",!known);b.style.width=known?pc+"%":"";
+  $("#ipL").textContent=(IPK[o.id]?tr(IPK[o.id])+": ":"")+tr(o.label||"");
+  $("#ipP").textContent=!known?"":bytes?fmtSize(Math.max(0,o.done))+" / "+fmtSize(o.total)+" · "+pc+"%":o.done+" / "+o.total;
+});
+
 (async()=>{
   setLang("auto",true);splashMsg("Загрузка настроек…");
   const c=await api.getConfig();
   setLang(c.lang||"auto",true);
-  if(c.profiles){profiles=c.profiles;cur=c.cur||0;OFFN=c.nick||"Steve";chip();
+  if(c.profiles){profiles=c.profiles;cur=c.cur||0;
     $("#ram").value=c.v>=2?c.ram:Math.round(c.ram*1024);$("#jvm").value=c.jvm}
   updMem();ensureIds();
-  try{const a=await api.authState();if(a)setAcc(a)}catch(e){}
+  await accLoad();try{const a=await api.authState();if(a)setAcc(a)}catch(e){}
+  $("#depsOn").checked=$("#bDeps").checked=c.deps!==false;$("#trayOn").checked=c.trayOnLaunch===true;$("#trayBack").checked=c.trayRestore!==false;$("#trayBack").disabled=!$("#trayOn").checked;
   api.on("running",l=>{const prev=RUN;RUN=new Set(l);for(const k of prev)if(!RUN.has(k)&&START[k]){const pr=profiles.find(x=>x.id===k);if(pr){pr.played=(pr.played||0)+Date.now()-START[k];persist()}delete START[k]}for(const k of Object.keys(PS))if(!RUN.has(k))delete PS[k];renderProfiles();updPlay();renderHome()});
   splashMsg("Загрузка версий…");try{const v=await api.versions();versions.splice(0,versions.length,...v)}catch(e){log(tr("Нет сети: список версий не обновлён"))}
   splashMsg("Поиск Java…");await loadJava(c.java||"auto");
