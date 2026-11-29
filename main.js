@@ -593,14 +593,15 @@ async function installedProjects(pid, kind) {
   instCache.set(sig, { t: Date.now(), v: out }); return out;
 }
 const verQuery = (mc, loader, kind) => `?game_versions=${encodeURIComponent(JSON.stringify([mc]))}` + (kind === 'mods' ? `&loaders=${encodeURIComponent(JSON.stringify(ldrs(loader)))}` : '');
-// deps=false — зависимости не качаем вовсе; зависимость, которая уже стоит (любой версии), тоже не качаем
-async function resolveInstall({ pid, kind, projectId, versionId, mc, loader, deps }) {
+// skip — projectId зависимостей, которые пользователь отключил галочкой (их и их собственные зависимости не качаем).
+// Зависимость, которая уже стоит (любой версии, по хешу файла), не качается никогда.
+async function resolveInstall({ pid, kind, projectId, versionId, mc, loader, skip }) {
   if (!PT[kind] || kind === 'modpacks') throw new Error('bad kind');
   if (kind === 'mods' && !ldrs(loader).length) throw new Error('Для модов выберите загрузчик, а не Vanilla');
-  if (deps === undefined) deps = readCfg().deps !== false;
+  const off = new Set(Array.isArray(skip) ? skip.filter(x => typeof x === 'string').slice(0, 300) : []);
   const d = kdir(pid, kind), qs = verQuery(mc, loader, kind), seen = new Set();
-  const items = [], optional = [], missing = [], incompatible = [], skipped = [];
-  const have = deps ? await installedProjects(pid, kind) : new Map();
+  const items = [], optional = [], missing = [], incompatible = [], skipped = [], edges = {}; // edges: проект → его обязательные зависимости
+  const have = await installedProjects(pid, kind);
   async function walk(id, vid, depth) {
     if (seen.has(id)) return; seen.add(id);
     if (depth > 0 && have.has(id)) { items.push({ projectId: id, filename: have.get(id), size: 0, have: true, installed: true }); return; }
@@ -608,17 +609,19 @@ async function resolveInstall({ pid, kind, projectId, versionId, mc, loader, dep
     if (!v) { if (depth) missing.push({ projectId: id }); else throw new Error('Нет подходящей версии для ' + mc); return; }
     const f = v.files.find(x => x.primary) || v.files[0];
     items.push({ projectId: id, filename: f.filename, size: f.size || 0, url: f.url, have: fs.existsSync(path.join(d, safe(f.filename))) });
+    edges[id] = [];
     if (depth < 2) for (const dep of v.dependencies || []) {
       if (!dep.project_id) continue;
       if (dep.dependency_type === 'required') {
-        if (!deps) skipped.push({ projectId: dep.project_id });
+        edges[id].push(dep.project_id);
+        if (off.has(dep.project_id)) { if (!skipped.some(x => x.projectId === dep.project_id)) skipped.push({ projectId: dep.project_id }); }
         else { try { await walk(dep.project_id, undefined, depth + 1); } catch { missing.push({ projectId: dep.project_id }); } }
       } else if (dep.dependency_type === 'optional') optional.push({ projectId: dep.project_id });
       else if (dep.dependency_type === 'incompatible') incompatible.push({ projectId: dep.project_id });
     }
   }
   await walk(projectId, versionId, 0);
-  return { items, optional, missing, incompatible, skipped, deps };
+  return { items, optional, missing, incompatible, skipped, edges };
 }
 ipcMain.handle('mr:install', async (_, o) => {
   const plan = await resolveInstall(o), d = kdir(o.pid, o.kind), todo = plan.items.filter(x => !x.have);
@@ -641,7 +644,7 @@ ipcMain.handle('mr:plan', async (_, o) => {
   const ids = [...new Set([...r.items, ...r.optional, ...r.missing, ...r.incompatible, ...r.skipped].map(x => x.projectId))], P = {};
   if (ids.length) for (const x of await mr('/projects?ids=' + encodeURIComponent(JSON.stringify(ids)))) P[x.id] = x;
   const dec = x => ({ ...x, title: P[x.projectId]?.title || x.projectId, icon: P[x.projectId]?.icon_url });
-  return { items: r.items.map(dec), optional: r.optional.map(dec), missing: r.missing.map(dec), incompatible: r.incompatible.map(dec), skipped: r.skipped.map(dec), deps: r.deps };
+  return { items: r.items.map(dec), optional: r.optional.map(dec), missing: r.missing.map(dec), incompatible: r.incompatible.map(dec), skipped: r.skipped.map(dec), edges: r.edges };
 });
 // Своя картинка для сборки: обрезаем до квадрата 128×128
 ipcMain.handle('icon:pick', async () => {

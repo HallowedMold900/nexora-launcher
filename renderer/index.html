@@ -296,6 +296,11 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
 .chip.st.wn{background:rgba(232,113,10,.16);color:#B35400}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .chip.st.ok{color:#81C995}:root:not([data-theme="light"]) .chip.st.wn{color:#FFB77C}}
 :root[data-theme="dark"] .chip.st.ok{color:#81C995}:root[data-theme="dark"] .chip.st.wn{color:#FFB77C}
+.sect{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--on-variant);margin:28px 4px 12px}
+.sect:first-child{margin-top:4px}
+.frow.dep{cursor:pointer}
+.frow.dep input[type=checkbox]{flex:none;accent-color:var(--primary);width:20px;height:20px}
+.frow.dep.dim{opacity:.45}
 </style>
 </head>
 <body>
@@ -361,7 +366,6 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
         <div class="field" style="margin:0;flex:1;min-width:200px"><input type="text" id="bq" placeholder="Поиск" aria-label="Поиск"></div>
         <div class="field" style="margin:0"><select id="bSort" aria-label="Сортировка"><option value="downloads">Популярные</option><option value="relevance">По релевантности</option><option value="newest">Новые</option><option value="updated">Обновлённые</option></select></div>
         <label id="bCompatW" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bCompat" checked style="accent-color:var(--primary)"><span>Только для моей сборки</span></label>
-        <label id="bDepsW" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bDeps" checked style="accent-color:var(--primary)"><span>Скачивать зависимости</span></label>
       </div>
       <div class="lgs" id="bCats" style="margin-top:12px"></div>
     </div>
@@ -391,14 +395,33 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
     </div>
   </section>
   <section class="view" id="v-settings">
+    <h2 class="sect">Лаунчер</h2>
     <div class="grid">
       <div class="card"><h2>Обновления</h2><p class="sub" id="verTxt" style="margin-bottom:8px"></p><p id="updTxt" style="margin-bottom:12px"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="updCheck">Проверить обновления</button><button class="btn" id="updGo" style="display:none">Скачать</button></div></div>
       <div class="card"><h2>Сеть</h2><p class="sub" style="margin-bottom:12px">Проверка доступа к серверам Mojang, Fabric, Modrinth, Microsoft и Ely.by.</p><button class="btn" id="netCheck">Проверить соединение</button><div id="netRes" style="margin-top:12px"></div></div>
       <div class="card" id="rpcCard" style="display:none"><h2>Discord</h2><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rpcOn" checked style="accent-color:var(--primary)"><span>Показывать мою активность в Discord</span></label></div>
-      <div class="card"><h2>Запуск игры и моды</h2>
-        <label style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="depsOn" checked style="accent-color:var(--primary)"><span>Скачивать зависимости модов</span></label>
-        <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="trayOn" style="accent-color:var(--primary)"><span>Прятать лаунчер в трей при запуске игры</span></label>
+      <div class="card"><h2>Запуск игры</h2>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="trayOn" style="accent-color:var(--primary)"><span>Прятать лаунчер в трей при запуске игры</span></label>
         <label style="display:flex;gap:8px;align-items:center;margin-top:12px;margin-left:26px"><input type="checkbox" id="trayBack" checked style="accent-color:var(--primary)"><span>Показывать лаунчер снова, когда игра закроется</span></label>
+      </div>
+      <div class="card"><h2>Язык</h2><div class="field" style="margin:0"><select id="lang" aria-label="Язык"><option value="auto">Системный</option><option value="ru">Русский</option><option value="en">English</option><option value="uk">Українська</option></select></div></div>
+      <div class="card">
+        <h2>Оформление</h2>
+        <div class="seg" id="theme" role="group" aria-label="Тема">
+          <button data-t="auto" aria-pressed="true">Системная</button><button data-t="light" aria-pressed="false">Светлая</button><button data-t="dark" aria-pressed="false">Тёмная</button>
+        </div>
+        <h2 style="margin-top:16px">Акцентный цвет</h2>
+        <div class="lgs" id="accents"></div>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="amoled" style="accent-color:var(--primary)"><span>Чёрный фон (AMOLED)</span></label>
+      </div>
+    </div>
+    <h2 class="sect">Minecraft</h2>
+    <div class="grid">
+      <div class="card">
+        <h2>Java</h2>
+        <div class="field"><label for="java">Версия Java</label>
+          <select id="java"><option value="auto">Автоматически (рекомендуется)</option></select><div class="row" style="justify-content:flex-start;margin-top:4px"><button class="btn t" id="javaAdd">Добавить Java</button><button class="btn t" id="javaRef">Обновить список</button></div></div>
+        <div class="field" style="margin:0"><label for="jvm">Аргументы JVM</label><input type="text" id="jvm" value="-XX:+UseG1GC"></div>
       </div>
       <div class="card">
         <h2>Память</h2>
@@ -407,19 +430,13 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
         <p class="sub" style="font-size:14px">Введите значение в МБ, например 2560. Для сборок с модами обычно хватает 4096–6144.</p>
       </div>
       <div class="card">
-        <h2>Java</h2>
-        <div class="field"><label for="java">Версия Java</label>
-          <select id="java"><option value="auto">Автоматически (рекомендуется)</option></select><div class="row" style="justify-content:flex-start;margin-top:4px"><button class="btn t" id="javaAdd">Добавить Java</button><button class="btn t" id="javaRef">Обновить список</button></div></div>
-        <div class="field" style="margin:0"><label for="jvm">Аргументы JVM</label><input type="text" id="jvm" value="-XX:+UseG1GC"></div>
-      </div>
-      <div class="card">
-        <h2>Язык</h2><div class="field"><select id="lang" aria-label="Язык"><option value="auto">Системный</option><option value="ru">Русский</option><option value="en">English</option><option value="uk">Українська</option></select></div><h2>Оформление</h2>
-        <div class="seg" id="theme" role="group" aria-label="Тема">
-          <button data-t="auto" aria-pressed="true">Системная</button><button data-t="light" aria-pressed="false">Светлая</button><button data-t="dark" aria-pressed="false">Тёмная</button>
+        <h2>Окно игры</h2>
+        <p class="sub" style="font-size:14px;margin-bottom:12px">Размер окна по умолчанию. В настройках сборки можно задать свой.</p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+          <div class="field" style="margin:0;width:110px"><label for="gW">Ширина окна</label><input type="text" inputmode="numeric" id="gW" placeholder="854"></div>
+          <div class="field" style="margin:0;width:110px"><label for="gH">Высота окна</label><input type="text" inputmode="numeric" id="gH" placeholder="480"></div>
+          <label style="display:flex;gap:6px;align-items:center;padding-bottom:12px"><input type="checkbox" id="gFs" style="accent-color:var(--primary)"><span>Полный экран</span></label>
         </div>
-        <h2 style="margin-top:16px">Акцентный цвет</h2>
-        <div class="lgs" id="accents"></div>
-        <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="amoled" style="accent-color:var(--primary)"><span>Чёрный фон (AMOLED)</span></label>
       </div>
     </div>
   </section>
@@ -605,13 +622,8 @@ const I18N={
 "Ник: 3–16 символов, только латиница, цифры и _":["Nickname: 3–16 characters, Latin letters, digits and _ only","Нік: 3–16 символів, лише латиниця, цифри та _"],
 "Такой автономный аккаунт уже есть":["This offline account already exists","Такий автономний запис уже є"],
 "Аккаунт не найден":["Account not found","Обліковий запис не знайдено"],
-"Запуск игры и моды":["Game launch and mods","Запуск гри та моди"],
-"Скачивать зависимости модов":["Download mod dependencies","Завантажувати залежності модів"],
-"Скачивать зависимости":["Download dependencies","Завантажувати залежності"],
 "Прятать лаунчер в трей при запуске игры":["Hide the launcher to the tray when the game starts","Ховати лаунчер у трей під час запуску гри"],
 "Показывать лаунчер снова, когда игра закроется":["Show the launcher again when the game closes","Показувати лаунчер знову, коли гру закрито"],
-"Уже установлены (пропущены)":["Already installed (skipped)","Уже встановлені (пропущено)"],
-"Не будут скачаны (отключено в настройках)":["Won't be downloaded (disabled in settings)","Не буде завантажено (вимкнено в налаштуваннях)"],
 "уже установлен":["already installed","уже встановлено"],
 "Актуален":["Up to date","Актуальний"],
 "Есть обновление":["Update available","Є оновлення"],
@@ -622,6 +634,11 @@ const I18N={
 "Обновление":["Updating","Оновлення"],
 "Скачивание сборки":["Downloading pack","Завантаження збірки"],
 "Установка файлов":["Installing files","Встановлення файлів"],
+"Лаунчер":["Launcher","Лаунчер"],
+"Лаунчер и Minecraft":["Launcher and Minecraft","Лаунчер і Minecraft"],
+"Окно игры":["Game window","Вікно гри"],
+"Размер окна по умолчанию. В настройках сборки можно задать свой.":["Default window size. A pack can set its own in its settings.","Типовий розмір вікна. У налаштуваннях збірки можна задати свій."],
+"Зависимости (отметьте, что скачать)":["Dependencies (tick what to download)","Залежності (позначте, що завантажити)"],
 "Не удалось установить загрузчик (код {0})":["Loader installation failed (code {0})","Не вдалося встановити завантажувач (код {0})"],
 "Игра закрыта, код {0}":["Game closed, code {0}","Гру закрито, код {0}"]};
 function tr(s){
@@ -664,7 +681,7 @@ let profiles=[
   {n:"Классика PvP",v:"1.8.9",l:"Forge"}
 ];
 let cur=0,running=false;
-const titles={home:["Главная","Выберите сборку и запускайте игру"],profiles:["Сборки","Версии, загрузчики и параметры"],settings:["Настройки","Память, Java и оформление"],edit:["Изменение сборки","Версия, моды, миры и другое"],skins:["Скины","3D-превью и смена скина"],browse:["Каталог","Моды, ресурсы и шейдеры из Modrinth"]};
+const titles={home:["Главная","Выберите сборку и запускайте игру"],profiles:["Сборки","Версии, загрузчики и параметры"],settings:["Настройки","Лаунчер и Minecraft"],edit:["Изменение сборки","Версия, моды, миры и другое"],skins:["Скины","3D-превью и смена скина"],browse:["Каталог","Моды, ресурсы и шейдеры из Modrinth"]};
 
 function snack(t){const s=$("#snack");s.textContent=tr(t);s.classList.add("on");clearTimeout(snack.t);snack.t=setTimeout(()=>s.classList.remove("on"),2600)}
 function log(t){const l=$("#log");l.textContent=(l.textContent+"\n"+t).slice(-150000);l.scrollTop=l.scrollHeight}
@@ -878,10 +895,10 @@ api.on("log",t=>log(tr(t)));
 $("#play").onclick=async()=>{
   if(running)return;const p=profiles[cur];if(!p){$("#addP").click();return}if(RUN.has(p.id)){api.stop(p.id);return}
     running=true;$("#play").disabled=true;updPresence();$("#playTxt").textContent=tr("Загрузка…");$("#prog").classList.add("on");
-  try{await api.launch({id:p.v,pid:p.id,name:p.n,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||$("#java").value,ww:p.ww,wh:p.wh,fullscreen:!!p.fullscreen});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
+  try{await api.launch({id:p.v,pid:p.id,name:p.n,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||$("#java").value,ww:p.ww||+$("#gW").value||undefined,wh:p.wh||+$("#gH").value||undefined,fullscreen:!!(p.fullscreen||$("#gFs").checked)});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
   catch(e){log(tr("Ошибка: ")+tr(errText(e)));if(/аккаунт по умолчанию/.test(errText(e))){snack(tr(errText(e)));accOpen()}else snack("Не удалось запустить, подробности в консоли")}
   setTimeout(()=>{running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");$("#barI").style.width="0"},2000)};
-async function persist(){await api.setConfig({profiles,cur,deps:$("#depsOn").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:$("#java").value,lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,v:2})}
+async function persist(){await api.setConfig({profiles,cur,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:$("#java").value,lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,v:2})}
 
 /* Настройки */
 $("#ram").oninput=e=>{e.target.value=e.target.value.replace(/\D/g,"");updMem();renderHome();persist()};
@@ -1185,37 +1202,51 @@ async function bInstalled(){
   try{B.inst=new Set((await api.mrIdentify(p.id,B.kind,p.v,p.l)).filter(x=>x.project).map(x=>x.project))}catch(e){}
   $$("#bRes .bcard:not(.skc)").forEach(c=>{c.querySelector(".bb").innerHTML=bBtn(c.dataset.id)});
 }
-let LRES=null;
+let LRES=null,LPLAN=null;
+const lOff=()=>[...$$("#lBody [data-dep]")].filter(c=>!c.checked).map(c=>c.dataset.dep);
+// Пересчёт «будет скачано»: отключённая зависимость тянет за собой и свои собственные
+function lUpd(){
+  const r=LPLAN;if(!r)return;
+  const off=new Set(lOff()),root=r.items[0].projectId,ok=new Set([root]),q=[root];
+  while(q.length){const a=q.shift();for(const d of (r.edges||{})[a]||[])if(!off.has(d)&&!ok.has(d)){ok.add(d);q.push(d)}}
+  const need=r.items.filter(x=>!x.have&&ok.has(x.projectId));
+  $("#lSum").textContent=tr("Будет скачано")+": "+need.length+" · "+fmtSize(need.reduce((s,x)=>s+(x.size||0),0));
+  $$("#lBody .dep").forEach(el=>{const on=ok.has(el.dataset.id),c=el.querySelector("input");el.classList.toggle("dim",!on);c.disabled=!on&&!off.has(el.dataset.id)});
+}
 async function bPlan(id,versionId){
   const p=bProf();snack("Загрузка…");
-  const r=await api.mrPlan({pid:p.id,kind:B.kind,projectId:id,versionId,mc:p.v,loader:p.l,deps:$("#depsOn").checked});
-  const sk=r.skipped||[];
-  if(r.items.length<2&&!r.optional.length&&!r.missing.length&&!r.incompatible.length&&!sk.length)return true;
-  const row=x=>`<div class="frow">${x.icon?`<img src="${esc(x.icon)}" width="32" height="32" alt="" style="border-radius:8px;flex:none">`:""}<span class="grow"><strong>${esc(x.title)}</strong><br><small>${esc(x.filename||"")}</small></span>${x.have?`<small>${tr(x.installed?"уже установлен":"уже есть")}</small>`:x.size?`<small>${fmtSize(x.size)}</small>`:""}</div>`;
-  const need=r.items.filter(x=>!x.have),total=need.reduce((a,x)=>a+(x.size||0),0);
+  const r=await api.mrPlan({pid:p.id,kind:B.kind,projectId:id,versionId,mc:p.v,loader:p.l});
+  const deps=r.items.slice(1);
+  if(!deps.some(x=>!x.have)&&!r.optional.length&&!r.missing.length&&!r.incompatible.length)return{skip:[]};
+  const ico=x=>x.icon?`<img src="${esc(x.icon)}" width="32" height="32" alt="" style="border-radius:8px;flex:none">`:"";
+  const name=x=>`<span class="grow"><strong>${esc(x.title)}</strong><br><small>${esc(x.filename||"")}</small></span>`;
+  const row=x=>`<div class="frow">${ico(x)}${name(x)}${x.size?`<small>${fmtSize(x.size)}</small>`:""}</div>`;
+  const depRow=x=>x.have
+    ?`<div class="frow"><span style="width:20px;flex:none"></span>${ico(x)}${name(x)}<small>${tr(x.installed?"уже установлен":"уже есть")}</small></div>`
+    :`<label class="frow dep" data-id="${esc(x.projectId)}"><input type="checkbox" data-dep="${esc(x.projectId)}" checked>${ico(x)}${name(x)}${x.size?`<small>${fmtSize(x.size)}</small>`:""}</label>`;
   const sec=(t,h)=>h?`<h3 style="font-size:15px;font-weight:500;margin:14px 0 4px">${t}</h3>${h}`:"";
-  $("#lBody").innerHTML=`<h2>${tr("Предпросмотр установки")}</h2><p class="sub">${tr("Будет скачано")}: ${need.length} · ${fmtSize(total)}</p>`+row(r.items[0])
-    +sec(tr("Зависимости (установятся автоматически)"),r.items.slice(1).filter(x=>!x.have).map(row).join(""))
-    +sec(tr("Уже установлены (пропущены)"),r.items.slice(1).filter(x=>x.have).map(row).join(""))
-    +sec(tr("Не будут скачаны (отключено в настройках)"),sk.map(row).join(""))
+  LPLAN=r;
+  $("#lBody").innerHTML=`<h2>${tr("Предпросмотр установки")}</h2><p class="sub" id="lSum"></p>`+row(r.items[0])
+    +sec(tr("Зависимости (отметьте, что скачать)"),deps.map(depRow).join(""))
     +sec(tr("Рекомендуется (не установится автоматически)"),r.optional.map(row).join(""))
     +sec(tr("Нет подходящей версии для зависимости"),r.missing.map(row).join(""))
     +sec(tr("Несовместимо с этим модом"),r.incompatible.map(row).join(""))
     +`<div class="acts" style="margin-top:16px"><button class="btn t" id="lNo">${tr("Отмена")}</button><button class="btn" id="lOk">${tr("Установить")}</button></div>`;
-  $("#ldlg").classList.add("on");
+  lUpd();$("#ldlg").classList.add("on");
   return new Promise(res=>{LRES=res});
 }
-$("#ldlg").onclick=e=>{const t=e.target;if(!LRES||!["lOk","lNo","ldlg"].includes(t.id))return;const f=LRES;LRES=null;$("#ldlg").classList.remove("on");f(t.id==="lOk")};
+$("#lBody").onchange=e=>{if(e.target.closest("[data-dep]"))lUpd()};
+$("#ldlg").onclick=e=>{const t=e.target;if(!LRES||!["lOk","lNo","ldlg"].includes(t.id))return;const f=LRES,skip=lOff();LRES=null;LPLAN=null;$("#ldlg").classList.remove("on");f(t.id==="lOk"?{skip}:false)};
 async function bInstall(id,versionId,btn){
   if(B.kind==="modpacks")return bModpack(id,versionId,btn);
   const p=bProf();if(btn)btn.disabled=true;
   try{
-    if(!await bPlan(id,versionId)){if(btn)btn.disabled=false;return false}
-    const r=await api.mrInstall({pid:p.id,kind:B.kind,projectId:id,versionId,mc:p.v,loader:p.l,deps:$("#depsOn").checked});B.inst.add(id);snack(tr("Установлено файлов: ")+r.length);
+    const pl=await bPlan(id,versionId);if(!pl){if(btn)btn.disabled=false;return false}
+    const r=await api.mrInstall({pid:p.id,kind:B.kind,projectId:id,versionId,mc:p.v,loader:p.l,skip:pl.skip});B.inst.add(id);snack(tr("Установлено файлов: ")+r.length);
     $$("#bRes .bcard:not(.skc)").forEach(c=>{if(c.dataset.id===id)c.querySelector(".bb").innerHTML=bBtn(id)});bInstalled();return true;
   }catch(e){snack(errText(e));if(btn)btn.disabled=false;return false}
 }
-const bKindUi=()=>{const m=B.kind==="modpacks";$("#bDepsW").style.display=B.kind==="mods"?"":"none";$("#bTargetW").style.display=m?"none":"";$("#bCompatW").style.display=m?"none":""};
+const bKindUi=()=>{const m=B.kind==="modpacks";$("#bTargetW").style.display=m?"none":"";$("#bCompatW").style.display=m?"none":""};
 async function bModpack(id,versionId,btn){
   if(btn)btn.disabled=true;const pid="p"+Date.now().toString(36);
   try{
@@ -1374,10 +1405,9 @@ $("#hist").onclick=async e=>{
 };
 
 
-/* Настройки: зависимости модов и трей */
-const setDeps=v=>{$("#depsOn").checked=$("#bDeps").checked=v;persist()};
-$("#depsOn").onchange=()=>setDeps($("#depsOn").checked);
-$("#bDeps").onchange=()=>setDeps($("#bDeps").checked);
+/* Настройки: окно игры и трей */
+for(const i of ["#gW","#gH"])$(i).oninput=e=>{e.target.value=e.target.value.replace(/\D/g,"").slice(0,5)};
+$("#gW").onchange=$("#gH").onchange=$("#gFs").onchange=persist;
 $("#trayOn").onchange=()=>{$("#trayBack").disabled=!$("#trayOn").checked;persist()};
 $("#trayBack").onchange=persist;
 /* Прогресс установки модов, ресурсов, шейдеров и модпаков */
@@ -1400,7 +1430,7 @@ api.on("instprog",o=>{
     $("#ram").value=c.v>=2?c.ram:Math.round(c.ram*1024);$("#jvm").value=c.jvm}
   updMem();ensureIds();
   await accLoad();try{const a=await api.authState();if(a)setAcc(a)}catch(e){}
-  $("#depsOn").checked=$("#bDeps").checked=c.deps!==false;$("#trayOn").checked=c.trayOnLaunch===true;$("#trayBack").checked=c.trayRestore!==false;$("#trayBack").disabled=!$("#trayOn").checked;
+  $("#gW").value=c.gw||"";$("#gH").value=c.gh||"";$("#gFs").checked=c.gfs===true;$("#trayOn").checked=c.trayOnLaunch===true;$("#trayBack").checked=c.trayRestore!==false;$("#trayBack").disabled=!$("#trayOn").checked;
   api.on("running",l=>{const prev=RUN;RUN=new Set(l);for(const k of prev)if(!RUN.has(k)&&START[k]){const pr=profiles.find(x=>x.id===k);if(pr){pr.played=(pr.played||0)+Date.now()-START[k];persist()}delete START[k]}for(const k of Object.keys(PS))if(!RUN.has(k))delete PS[k];renderProfiles();updPlay();renderHome()});
   splashMsg("Загрузка версий…");try{const v=await api.versions();versions.splice(0,versions.length,...v)}catch(e){log(tr("Нет сети: список версий не обновлён"))}
   splashMsg("Поиск Java…");await loadJava(c.java||"auto");

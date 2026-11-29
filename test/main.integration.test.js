@@ -27,10 +27,13 @@ const electron = {
 const origLoad = Module._load; Module._load = function (req) { return req === 'electron' ? electron : origLoad.apply(this, arguments); };
 
 // ---------- поддельный Modrinth и CDN ----------
-const EXTRA = {}; const FILES = { 'root.jar': 300, 'new.jar': 200, 'lib.jar': 100, 'upd.jar': 150 };
+const EXTRA = {}; const FILES = { 'root.jar': 300, 'new.jar': 200, 'lib.jar': 100, 'upd.jar': 150, 'root2.jar': 40, 'a.jar': 20, 'b.jar': 30 };
 const V = {
   ROOT: { id: 'vROOT', files: [{ primary: true, filename: 'root-1.0.jar', url: 'https://cdn.modrinth.com/root.jar', size: 300, hashes: { sha1: 'r' } }], dependencies: [{ project_id: 'LIB', dependency_type: 'required' }, { project_id: 'NEW', dependency_type: 'required' }, { project_id: 'OPT', dependency_type: 'optional' }] },
   NEW: { id: 'vNEW', files: [{ primary: true, filename: 'new-2.0.jar', url: 'https://cdn.modrinth.com/new.jar', size: 200, hashes: { sha1: 'n' } }], dependencies: [] },
+  ROOT2: { id: 'vR2', files: [{ primary: true, filename: 'root2-1.jar', url: 'https://cdn.modrinth.com/root2.jar', size: 40, hashes: { sha1: 'x' } }], dependencies: [{ project_id: 'A', dependency_type: 'required' }] },
+  A: { id: 'vA', files: [{ primary: true, filename: 'a-1.jar', url: 'https://cdn.modrinth.com/a.jar', size: 20, hashes: { sha1: 'x' } }], dependencies: [{ project_id: 'B', dependency_type: 'required' }] },
+  B: { id: 'vB', files: [{ primary: true, filename: 'b-1.jar', url: 'https://cdn.modrinth.com/b.jar', size: 30, hashes: { sha1: 'x' } }], dependencies: [] },
   LIB: { id: 'vLIB', files: [{ primary: true, filename: 'lib-3.jar', url: 'https://cdn.modrinth.com/lib.jar', size: 100, hashes: { sha1: 'l' } }], dependencies: [] },
 };
 let knownHashes = {}, updates = {};
@@ -69,11 +72,11 @@ function mockFetch(url, o) {
   // ===== #24 версия лаунчера в User-Agent =====
   const mdir = T.kdir('p1', 'mods'); fs.mkdirSync(mdir, { recursive: true });
   fs.writeFileSync(path.join(mdir, 'lib.jar'), 'lib-content'); knownHashes = { [sha1('lib-content')]: 'LIB' };
-  const plan1 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', deps: true });
+  const plan1 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric' });
   check('#24 User-Agent содержит версию из app.getVersion()', reqs.some(r => r.ua === 'NexoraLauncher/9.9.9'), [...new Set(reqs.map(r => r.ua))]);
 
   // ===== зависимости: уже установленная не качается =====
-  check('план (deps=вкл): корень + уже стоящая LIB + новая NEW', JSON.stringify(plan1.items.map(x => x.projectId)) === '["ROOT","LIB","NEW"]', plan1.items.map(x => x.projectId));
+  check('план: корень + уже стоящая LIB + новая NEW', JSON.stringify(plan1.items.map(x => x.projectId)) === '["ROOT","LIB","NEW"]', plan1.items.map(x => x.projectId));
   const lib = plan1.items.find(x => x.projectId === 'LIB');
   check('LIB помечена «уже установлена» и показывает локальный файл', lib.installed === true && lib.have === true && lib.filename === 'lib.jar', lib);
   check('в плане нет скачивания LIB (нет url) и она не в «skipped»', !lib.url && plan1.skipped.length === 0);
@@ -81,7 +84,7 @@ function mockFetch(url, o) {
   check('установленная LIB не запрашивалась у Modrinth (версии не искали)', !reqs.some(r => r.url.includes('/project/LIB/version')));
 
   reqs.length = 0; sent.length = 0;
-  const done1 = await H('mr:install', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', deps: true });
+  const done1 = await H('mr:install', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', skip: [] });
   const cdn = reqs.filter(r => r.url.includes('cdn.modrinth.com')).map(r => path.basename(r.url));
   check('скачаны только ROOT и NEW, LIB — нет', cdn.sort().join() === 'new.jar,root.jar', cdn);
   check('файлы на диске: root-1.0.jar и new-2.0.jar есть, lib-3.jar нет', fs.existsSync(path.join(mdir, 'root-1.0.jar')) && fs.existsSync(path.join(mdir, 'new-2.0.jar')) && !fs.existsSync(path.join(mdir, 'lib-3.jar')));
@@ -92,23 +95,34 @@ function mockFetch(url, o) {
   check('прогресс: последнее событие — end', e1[e1.length - 1].state === 'end');
   check('нет остатков .part', fs.readdirSync(mdir).every(n => !n.endsWith('.part')), fs.readdirSync(mdir));
 
-  // ===== зависимости отключены =====
+  // ===== галочки зависимостей (skip) =====
+  check('план содержит граф зависимостей: ROOT → LIB, NEW', JSON.stringify(plan1.edges.ROOT) === '["LIB","NEW"]', plan1.edges);
   fs.rmSync(path.join(mdir, 'root-1.0.jar')); fs.rmSync(path.join(mdir, 'new-2.0.jar')); reqs.length = 0;
-  const plan2 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', deps: false });
-  check('deps=выкл: в плане только корень, обязательные уходят в «skipped»', plan2.items.length === 1 && plan2.skipped.map(x => x.projectId).sort().join() === 'LIB,NEW', plan2);
-  await H('mr:install', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', deps: false });
-  check('deps=выкл: качается только root.jar', reqs.filter(r => r.url.includes('cdn.modrinth.com')).map(r => path.basename(r.url)).join() === 'root.jar');
+  const plan2 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', skip: ['NEW'] });
+  check('отключена NEW: в плане корень и уже стоящая LIB, NEW в «skipped»', plan2.items.map(x => x.projectId).join() === 'ROOT,LIB' && plan2.items[1].installed === true && plan2.skipped.map(x => x.projectId).join() === 'NEW', plan2);
+  await H('mr:install', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', skip: ['NEW'] });
+  check('отключена NEW: качается только root.jar', reqs.filter(r => r.url.includes('cdn.modrinth.com')).map(r => path.basename(r.url)).join() === 'root.jar');
   fs.rmSync(path.join(mdir, 'root-1.0.jar')); reqs.length = 0;
+  const plan3 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', skip: 'NEW' });
+  check('некорректный skip (не массив) игнорируется', plan3.items.length === 3 && plan3.skipped.length === 0, plan3);
   setCfg({ deps: false });
-  const plan3 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric' });
-  check('deps не передан → берётся из launcher.json (false)', plan3.deps === false && plan3.items.length === 1);
-  setCfg({}); const plan4 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric' });
-  check('deps не передан и в конфиге нет → по умолчанию включено', plan4.deps === true && plan4.items.length === 3);
+  const plan4 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric' });
+  check('старая настройка deps в launcher.json больше ни на что не влияет', plan4.items.length === 3);
+  setCfg({});
+  // цепочка ROOT2 → A → B
+  const pc = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT2', mc: '1.21', loader: 'Fabric' });
+  check('цепочка: в плане ROOT2, A, B и граф ROOT2→A→B', pc.items.map(x => x.projectId).join() === 'ROOT2,A,B' && JSON.stringify(pc.edges) === '{"ROOT2":["A"],"A":["B"],"B":[]}', pc);
+  reqs.length = 0; await H('mr:install', { pid: 'p1', kind: 'mods', projectId: 'ROOT2', mc: '1.21', loader: 'Fabric', skip: ['A'] });
+  check('отключена A: скачан только root2, а зависимость A (B) не запрашивалась и не скачана', reqs.filter(r => r.url.includes('cdn.modrinth.com')).map(r => path.basename(r.url)).join() === 'root2.jar' && !reqs.some(r => r.url.includes('/project/B/version')), reqs.map(r => r.url));
+  for (const n of ['root2-1.jar']) fs.rmSync(path.join(mdir, n), { force: true }); reqs.length = 0;
+  await H('mr:install', { pid: 'p1', kind: 'mods', projectId: 'ROOT2', mc: '1.21', loader: 'Fabric', skip: ['B'] });
+  check('отключена только B: скачаны root2 и A', reqs.filter(r => r.url.includes('cdn.modrinth.com')).map(r => path.basename(r.url)).sort().join() === 'a.jar,root2.jar');
+  for (const n of ['root2-1.jar', 'a-1.jar']) fs.rmSync(path.join(mdir, n), { force: true });
 
   // ===== нет сети при проверке установленных =====
   fs.writeFileSync(path.join(mdir, 'zzz.jar'), 'ZZZ'); // другая сигнатура папки — кэш «установленных» не сработает
   knownHashes = 'fail';
-  const plan5 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', deps: true });
+  const plan5 = await H('mr:plan', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric' });
   check('Modrinth недоступен при поиске установленных: зависимости не теряются (LIB берётся к скачиванию)', plan5.items.map(x => x.projectId).join() === 'ROOT,LIB,NEW' && !plan5.items.find(x => x.projectId === 'LIB').installed, plan5.items);
   knownHashes = { [sha1('lib-content')]: 'LIB' }; fs.rmSync(path.join(mdir, 'zzz.jar'));
 
