@@ -23,27 +23,50 @@ const exe = process.platform === 'win32' ? 'java.exe' : 'java';
 let win;
 
 const UA = () => 'NexoraLauncher/' + app.getVersion();
+const { AsyncLocalStorage } = require('async_hooks');
+const { DownloadManager } = require('./download-manager');
+const taskCtx = new AsyncLocalStorage(); // задача, в рамках которой идёт скачивание (для сообщений о повторных попытках)
+const dm = new DownloadManager({ emit: s => win?.webContents.send('dlq', s) });
 const getJson = async u => { const r = await fetchRetry(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); };
-// onBytes(n) — сколько байт только что получено (для полосы прогресса); при повторе попытки уже учтённое вычитается
+// onBytes(n) — сколько байт только что получено (для полосы прогресса); при повторе попытки уже учтённое вычитается.
+// Все куски проходят через dm.chunk: пауза и общий лимит скорости действуют на любую загрузку лаунчера.
 async function download(url, dest, onBytes) {
   for (let i = 0; ; i++) {
     let got = 0; const cb = onBytes && (n => { got += n; onBytes(n); });
-    try { return await download1(url, dest, cb); } catch (e) { if (onBytes && got) onBytes(-got); if (i >= 2) throw e; await sleep(700 * (i + 1)); }
+    try { return await download1(url, dest, cb); }
+    catch (e) {
+      if (onBytes && got) onBytes(-got);
+      if (i >= 2) throw e;
+      taskCtx.getStore()?.retrying(path.basename(dest), i + 2, 3, e.message);
+      await sleep(700 * (i + 1));
+    }
   }
 }
 async function download1(url, dest, onBytes) {
   if (fs.existsSync(dest)) return;
   if (!url) throw new Error('Нет файла: ' + dest);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
+  await dm.gate();
   const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${url}`);
   const part = dest + '.part';
-  if (onBytes && r.body) {
-    const ws = fs.createWriteStream(part), rd = r.body.getReader();
+  if (r.body) {
+    const ws = fs.createWriteStream(part), rd = r.body.getReader(); let werr = null;
+    ws.on('error', e => { werr = e; });
     try {
-      for (;;) { const { done, value } = await rd.read(); if (done) break; if (!ws.write(value)) await new Promise(res => ws.once('drain', res)); onBytes(value.length); }
-      await new Promise((res, rej) => ws.end(e => e ? rej(e) : res()));
-    } catch (e) { ws.destroy(); fs.rmSync(part, { force: true }); throw e; }
-  } else fs.writeFileSync(part, Buffer.from(await r.arrayBuffer()));
+      for (;;) {
+        await dm.gate();
+        const { done, value } = await rd.read(); if (done) break;
+        await dm.chunk(value.length);
+        if (werr) throw werr;
+        if (!ws.write(value)) await new Promise(res => ws.once('drain', res));
+        onBytes?.(value.length);
+      }
+      await new Promise((res, rej) => ws.end(e => (e || werr) ? rej(e || werr) : res()));
+    } catch (e) { try { rd.cancel(); } catch {} ws.destroy(); fs.rmSync(part, { force: true }); throw e; }
+  } else {
+    const buf = Buffer.from(await r.arrayBuffer()); await dm.chunk(buf.length);
+    fs.writeFileSync(part, buf); onBytes?.(buf.length);
+  }
   fs.renameSync(part, dest);
 }
 async function pool(items, n, fn) {
@@ -185,10 +208,31 @@ const gameStopped = () => { if (hiddenToTray && running.size === 0 && readCfg().
 /* ---------- Запуск ---------- */
 const running = new Map(); // pid сборки -> процесс игры
 const sendRunning = () => win?.webContents.send('running', [...running.keys()]);
-async function launch({ lver, id, pid, name, nick, ram, jvm, loader, java: jsel, ww, wh, fullscreen }) {
+/* ---------- Статистика запущенных игр: время работы и память процесса ---------- */
+const started = new Map(); let statsTimer = null;
+async function procMem(pid) {
+  try {
+    if (process.platform === 'linux') { const m2 = fs.readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)\s*kB/); return m2 ? +m2[1] * 1024 : 0; }
+    if (process.platform === 'darwin') return (parseInt((await run('ps', ['-o', 'rss=', '-p', String(pid)])).out) || 0) * 1024;
+    if (process.platform === 'win32') { const cols = (await run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'])).out.trim().split('","'); return (parseInt(String(cols[cols.length - 1]).replace(/\D/g, '')) || 0) * 1024; }
+  } catch {}
+  return 0;
+}
+async function sendStats() {
+  const out = {};
+  await Promise.all([...running].map(async ([k, p]) => { if (p && p.pid) out[k] = { mem: await procMem(p.pid), since: started.get(k) || 0 }; }));
+  win?.webContents.send('gstats', out);
+}
+const startStats = () => { if (!statsTimer) { statsTimer = setInterval(sendStats, 3000); sendStats(); } };
+const stopStats = () => { if (statsTimer && ![...running.values()].some(Boolean)) { clearInterval(statsTimer); statsTimer = null; } };
+async function launch(o) {
+  const t = dm.start('Minecraft ' + o.id, { unit: 'percent' });
+  try { const r = await taskCtx.run(t, () => launchImpl(o, t)); t.finish(); return r; } catch (e) { t.fail(e); throw e; }
+}
+async function launchImpl({ lver, id, pid, name, nick, ram, jvm, loader, java: jsel, ww, wh, fullscreen }, task) {
   const act = activeAcc();
   if (!act) throw new Error('Выберите аккаунт по умолчанию');
-  const send = (s, p) => win.webContents.send('progress', s, p), log = t => win.webContents.send('log', t);
+  const send = (s, p) => { win.webContents.send('progress', s, p); task.update(p, 100, s, 'percent'); }, log = t => win.webContents.send('log', t);
   const m = await getJson(MANIFEST), e = m.versions.find(v => v.id === id);
   if (!e) throw new Error('Версия не найдена');
   send('Описание версии', 2);
@@ -256,9 +300,9 @@ async function launch({ lver, id, pid, name, nick, ram, jvm, loader, java: jsel,
   return new Promise((resolve, reject) => {
     const p = spawn(java, args, { cwd: gameDir }); running.set(pid, p);
     p.on('error', er => reject(new Error(er.code === 'ENOENT' ? 'Java не найдена. Нужна Java {0}|' + need : er.message)));
-    p.on('spawn', () => { gameStarted(); resolve(); });
+    p.on('spawn', () => { started.set(pid, Date.now()); startStats(); gameStarted(); resolve(); });
     p.stdout.on('data', d => log(String(d).trimEnd())); p.stderr.on('data', d => log(String(d).trimEnd()));
-    p.on('close', c => { running.delete(pid); sendRunning(); log('Игра закрыта, код {0}|' + c); gameStopped(); });
+    p.on('close', c => { running.delete(pid); started.delete(pid); stopStats(); sendRunning(); log('Игра закрыта, код {0}|' + c); gameStopped(); });
   });
 }
 
@@ -282,6 +326,52 @@ ipcMain.handle('launch', async (_, o) => {
   try { await launch(o); } catch (e) { running.delete(o.pid); sendRunning(); throw e; }
 });
 ipcMain.handle('java:list', (_, force) => findJava(force));
+/* ---- Помощник по Java: какая версия нужна, что найдено, скачивание рантайма Mojang ---- */
+const { RUNTIME_INDEX_URL, platformKey, heuristicMajor, pickRuntime, installRuntime } = require('./java-runtime');
+const MC_ID = /^[A-Za-z0-9._-]{1,40}$/, withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+let rtCache = null;
+async function runtimeIndex() {
+  if (rtCache && rtCache.t > Date.now() - 6e5) return rtCache.v;
+  const v = await withTimeout(getJson(RUNTIME_INDEX_URL), 8000); rtCache = { t: Date.now(), v }; return v;
+}
+async function neededJava(mc) {
+  if (!MC_ID.test(mc)) return { need: 17, source: 'estimate' };
+  try { const f = path.join(ROOT, 'versions', mc, mc + '.json'); if (fs.existsSync(f)) { const v = JSON.parse(fs.readFileSync(f, 'utf8')); if (v.javaVersion?.majorVersion) return { need: v.javaVersion.majorVersion, source: 'version' }; } } catch {}
+  try { const man = await withTimeout(getJson(MANIFEST), 5000), e = man.versions.find(v => v.id === mc); if (e) { const b = await withTimeout(getJson(e.url), 5000); if (b.javaVersion?.majorVersion) return { need: b.javaVersion.majorVersion, source: 'mojang' }; } } catch {}
+  return { need: heuristicMajor(mc), source: 'estimate' };
+}
+ipcMain.handle('java:assist', async (_, mc) => {
+  mc = String(mc || ''); const { need, source } = await neededJava(mc), key = platformKey(), list = await findJava();
+  const found = list.map(j => ({ path: j.path, version: j.version, vendor: j.vendor || '', arch: j.arch, major: j.major, fit: j.major === need ? 'exact' : j.major > need ? 'newer' : 'older' }));
+  let runtime = null, offline = false;
+  if (key) { try { const e = pickRuntime(await runtimeIndex(), key, need); if (e) runtime = { major: e.major, name: e.name, component: e.component, size: e.manifest.size || 0 }; } catch { offline = true; } }
+  return { mc, need, source, found, recommended: pickJava(list, need)?.path || null, runtime, offline, supported: !!key };
+});
+async function javaDownload(mc) {
+  const { need } = await neededJava(String(mc || '')), key = platformKey();
+  if (!key) throw new Error('Для этой системы у Mojang нет готовой Java. Установите Java {0} вручную|' + need);
+  const entry = pickRuntime(await runtimeIndex(), key, need);
+  if (!entry) throw new Error('Mojang не предлагает Java {0} для этой системы|' + need);
+  const name = 'mojang-' + entry.component, dest = path.join(ROOT, 'java', name), tdir = path.join(ROOT, 'java-tmp', name);
+  const find = async () => (await findJava(true)).find(x => path.resolve(x.home).startsWith(path.resolve(dest)));
+  let j = fs.existsSync(dest) ? await find() : null; if (j) return { path: j.path, major: j.major, version: j.version };
+  const op = instOp('java', `Java ${entry.major} (Mojang)`, () => javaDownload(mc));
+  try {
+    await taskCtx.run(op.task, () => installRuntime(entry, dest, tdir, { allowUrl: u => /^https:\/\/[a-z0-9.-]+\.mojang\.com\//i.test(String(u)), fetchJson: u => getJson(u), pool, downloadFile: (u, d, cb) => download(u, d, cb), onProgress: (done, total, label) => op.p('bytes', label, done, total) }));
+    op.end();
+  } catch (e) { op.end(e); throw e; }
+  j = await find(); if (!j) throw new Error('Java установлена, но не запускается');
+  return { path: j.path, major: j.major, version: j.version };
+}
+ipcMain.handle('java:download', (_, mc) => javaDownload(mc));
+ipcMain.handle('sys:info', () => ({ totalMem: os.totalmem(), freeMem: os.freemem(), cpus: os.cpus().length, platform: process.platform, arch: process.arch }));
+/* ---- Загрузки: пауза, лимит скорости, повтор ---- */
+ipcMain.handle('dl:state', () => dm.snapshot());
+ipcMain.handle('dl:pause', () => { dm.pause(); return dm.snapshot(); });
+ipcMain.handle('dl:resume', () => { dm.resume(); return dm.snapshot(); });
+ipcMain.handle('dl:limit', (_, mbps) => { dm.setLimit(Math.max(0, +mbps || 0) * 1048576); return dm.snapshot(); });
+ipcMain.handle('dl:retry', (_, id) => dm.retry(+id));
+ipcMain.handle('dl:clear', () => { dm.clear(); return dm.snapshot(); });
 ipcMain.handle('java:add', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: process.platform === 'win32' ? [{ name: 'Java', extensions: ['exe'] }] : [] });
   if (r.canceled) return null;
@@ -576,6 +666,20 @@ ipcMain.handle('open:url', (_, u) => { if (/^https:\/\/modrinth\.com\//.test(u))
 ipcMain.handle('shot:copy', (_, pid, name) => { clipboard.writeImage(nativeImage.createFromPath(path.join(kdir(pid, 'screenshots'), safe(name)))); });
 /* ---- Установка из каталога: общий расчёт для предпросмотра и самой установки ---- */
 const instProg = o => win?.webContents.send('instprog', o);
+// Операция установки: событие для нижней полосы (instprog) и задача для окна «Загрузки»
+function instOp(id, title, retry) {
+  const task = dm.start(title, { retry }); let last = 0, lastKey = '';
+  return {
+    task,
+    p(unit, label, done, total, force) {
+      task.update(done, total, label, unit);
+      // частые обновления одного этапа прореживаем; смена этапа или единиц (байты → файлы) уходит сразу
+      const t = Date.now(), key = unit + '|' + (unit === 'bytes' ? '' : label); if (!force && key === lastKey && t - last < 80) return; last = t; lastKey = key;
+      instProg({ id, state: 'run', unit, label, done, total });
+    },
+    end(err) { instProg({ id, state: 'end' }); err ? task.fail(err) : task.finish(); },
+  };
+}
 const readCfg = () => { try { return JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { return {}; } };
 const instCache = new Map();
 // Какие проекты Modrinth уже лежат в папке сборки (по хешу файлов, включая выключенные .disabled): projectId → имя файла
@@ -623,21 +727,26 @@ async function resolveInstall({ pid, kind, projectId, versionId, mc, loader, ski
   await walk(projectId, versionId, 0);
   return { items, optional, missing, incompatible, skipped, edges };
 }
-ipcMain.handle('mr:install', async (_, o) => {
+async function runInstall(o) {
   const plan = await resolveInstall(o), d = kdir(o.pid, o.kind), todo = plan.items.filter(x => !x.have);
-  const total = todo.reduce((s, x) => s + (x.size || 0), 0), byBytes = total > 0, opId = String(o.opId || 'install');
-  let done = 0, last = 0;
-  const emit = (label, force) => { const t = Date.now(); if (!force && t - last < 80) return; last = t; instProg({ id: opId, state: 'run', unit: byBytes ? 'bytes' : 'items', label, done: byBytes ? Math.max(0, done) : doneN, total: byBytes ? total : todo.length }); };
-  let doneN = 0; fs.mkdirSync(d, { recursive: true });
+  const total = todo.reduce((s, x) => s + (x.size || 0), 0), byBytes = total > 0;
+  const op = instOp(String(o.opId || 'install'), 'Установка: ' + (plan.items[0]?.filename || ''), () => runInstall(o));
+  let done = 0, doneN = 0; const unit = byBytes ? 'bytes' : 'items';
+  const pr = (label, force) => op.p(unit, label, byBytes ? Math.max(0, done) : doneN, byBytes ? total : todo.length, force);
   try {
-    for (const x of todo) {
-      emit(x.filename, true);
-      await download(x.url, path.join(d, safe(x.filename)), n => { done += n; emit(x.filename); });
-      doneN++; emit(x.filename, true); // точное значение после каждого файла, даже если частые события были пропущены
-    }
-  } finally { instProg({ id: opId, state: 'end' }); }
+    fs.mkdirSync(d, { recursive: true });
+    await taskCtx.run(op.task, async () => {
+      for (const x of todo) {
+        pr(x.filename, true);
+        await download(x.url, path.join(d, safe(x.filename)), n => { done += n; pr(x.filename); });
+        doneN++; pr(x.filename, true); // точное значение после каждого файла, даже если частые события были пропущены
+      }
+    });
+    op.end();
+  } catch (e) { op.end(e); throw e; }
   return [...plan.items.filter(x => !x.installed).map(x => x.filename)];
-});
+}
+ipcMain.handle('mr:install', (_, o) => runInstall(o));
 // Предпросмотр установки: что именно скачается вместе с модом
 ipcMain.handle('mr:plan', async (_, o) => {
   const r = await resolveInstall(o);
@@ -703,17 +812,21 @@ ipcMain.handle('mr:modpack', async (_, { projectId, versionId, pid }) => {
   const f = v.files.find(x => x.primary) || v.files[0];
   if (!f || !/\.mrpack$/i.test(f.filename) || !String(f.url).startsWith('https://cdn.modrinth.com/')) throw new Error('В этой версии нет файла .mrpack');
   const r = await fetch(f.url); if (!r.ok) throw new Error('Modrinth: ' + r.status);
-  const total = +r.headers.get('content-length') || f.size || 0, chunks = []; let got = 0, last = 0;
+  const total = +r.headers.get('content-length') || f.size || 0, chunks = []; let got = 0;
+  const op = instOp('modpack', 'Модпак: ' + p.title);
   try {
-    if (r.body) {
-      const rd = r.body.getReader();
-      for (;;) { const { done, value } = await rd.read(); if (done) break; chunks.push(Buffer.from(value)); got += value.length; const t = Date.now(); if (t - last > 80) { last = t; instProg({ id: 'modpack', state: 'run', unit: 'bytes', label: 'Скачивание сборки', done: got, total }); } }
-      instProg({ id: 'modpack', state: 'run', unit: 'bytes', label: 'Скачивание сборки', done: got, total });
-    } else chunks.push(Buffer.from(await r.arrayBuffer()));
-    const m = await importMrpack(zipRead(Buffer.concat(chunks)), pid, o => { win.webContents.send('impprog', o); instProg({ id: 'modpack', state: 'run', unit: 'items', label: 'Установка файлов', done: o.done, total: o.total }); });
-    m.n = m.n || p.title; m.img = await iconData(p.icon_url);
-    return m;
-  } finally { instProg({ id: 'modpack', state: 'end' }); }
+    const out = await taskCtx.run(op.task, async () => {
+      if (r.body) {
+        const rd = r.body.getReader();
+        for (;;) { await dm.gate(); const { done, value } = await rd.read(); if (done) break; await dm.chunk(value.length); chunks.push(Buffer.from(value)); got += value.length; op.p('bytes', 'Скачивание сборки', got, total); }
+        op.p('bytes', 'Скачивание сборки', got, total, true);
+      } else chunks.push(Buffer.from(await r.arrayBuffer()));
+      const m = await importMrpack(zipRead(Buffer.concat(chunks)), pid, o => { win.webContents.send('impprog', o); op.p('items', 'Установка файлов', o.done, o.total); });
+      m.n = m.n || p.title; m.img = await iconData(p.icon_url);
+      return m;
+    });
+    op.end(); return out;
+  } catch (e) { op.end(e); throw e; }
 });
 const hashMemo = new Map(), idCache = new Map();
 const sha1 = f => { const st = fs.statSync(f), k = f + st.size + st.mtimeMs; if (!hashMemo.has(k)) hashMemo.set(k, crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')); return hashMemo.get(k); };
@@ -747,21 +860,26 @@ ipcMain.handle('mr:identify', async (_, pid, kind, mc, loader) => {
   if (!updFailed) idCache.set(sig, { t: Date.now(), v: out });
   return out;
 });
-ipcMain.handle('mr:apply', async (_, pid, items) => {
+async function runApply(pid, items) {
   const d = kdir(pid, 'mods'), list = items.filter(it => String(it.url).startsWith('https://cdn.modrinth.com/'));
-  const total = list.reduce((s, x) => s + (+x.size || 0), 0); let done = 0, doneN = 0, last = 0;
-  const emit = (label, force) => { const t = Date.now(); if (!force && t - last < 80) return; last = t; instProg({ id: 'update', state: 'run', unit: total ? 'bytes' : 'items', label, done: total ? Math.max(0, done) : doneN, total: total || list.length }); };
+  const total = list.reduce((s, x) => s + (+x.size || 0), 0); let done = 0, doneN = 0;
+  const op = instOp('update', 'Обновление модов: ' + list.length, () => runApply(pid, items)), unit = total ? 'bytes' : 'items';
+  const pr = (label, force) => op.p(unit, label, total ? Math.max(0, done) : doneN, total || list.length, force);
   try {
-    for (const it of list) {
-      emit(it.newName, true);
-      await download(it.url, path.join(d, safe(it.newName)), n => { done += n; emit(it.newName); });
-      if (it.newName !== it.name) fs.rmSync(path.join(d, safe(it.name)), { force: true });
-      doneN++; emit(it.newName, true);
-    }
-  } finally { instProg({ id: 'update', state: 'end' }); }
+    await taskCtx.run(op.task, async () => {
+      for (const it of list) {
+        pr(it.newName, true);
+        await download(it.url, path.join(d, safe(it.newName)), n => { done += n; pr(it.newName); });
+        if (it.newName !== it.name) fs.rmSync(path.join(d, safe(it.name)), { force: true });
+        doneN++; pr(it.newName, true);
+      }
+    });
+    op.end();
+  } catch (e) { op.end(e); throw e; }
   idCache.clear();
   return list.length;
-});
+}
+ipcMain.handle('mr:apply', (_, pid, items) => runApply(pid, items));
 ipcMain.handle('loader:versions', async (_, L, mc) => {
   L = L.toLowerCase();
   if (L === 'fabric' || L === 'quilt') return (await getJson(`${L === 'fabric' ? 'https://meta.fabricmc.net/v2' : 'https://meta.quiltmc.org/v3'}/versions/loader/${mc}`)).map(x => x.loader.version);
@@ -848,8 +966,9 @@ ipcMain.handle('profile:import', async (_, pid) => {
   if (r.canceled) return null;
   const es = zipRead(fs.readFileSync(r.filePaths[0])), m = es.find(e => e.name === 'nexora-profile.json');
   if (es.some(e => e.name === 'modrinth.index.json')) {
-    try { return await importMrpack(es, pid, o => { win.webContents.send('impprog', o); instProg({ id: 'modpack', state: 'run', unit: 'items', label: 'Установка файлов', done: o.done, total: o.total }); }); }
-    finally { instProg({ id: 'modpack', state: 'end' }); }
+    const op = instOp('modpack', 'Импорт сборки');
+    try { const r2 = await taskCtx.run(op.task, () => importMrpack(es, pid, o => { win.webContents.send('impprog', o); op.p('items', 'Установка файлов', o.done, o.total); })); op.end(); return r2; }
+    catch (e) { op.end(e); throw e; }
   }
   if (!m) throw new Error('Это не архив сборки Nexora');
   const base = path.resolve(inst(pid));
@@ -1046,7 +1165,7 @@ ipcMain.handle('upd:install', () => autoUpdater?.quitAndInstall());
 
 app.whenReady().then(() => {
   if (!gotLock) { app.quit(); return; }
-  accStore.load();
+  accStore.load(); dm.setLimit((+readCfg().dlLimit || 0) * 1048576);
   win = new BrowserWindow({
     width: 1100, height: 720, minWidth: 720, minHeight: 560, title: 'Nexora Launcher', autoHideMenuBar: true,
     show: false, icon: path.join(__dirname, 'build', 'icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#141218' : '#FEF7FF',

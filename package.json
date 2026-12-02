@@ -1,6 +1,6 @@
 {
   "name": "nexora-launcher",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "description": "Nexora Launcher",
   "author": "HallowedMold900",
   "license": "MIT",
@@ -25,6 +25,8 @@
       "main.js",
       "preload.js",
       "accounts-store.js",
+      "java-runtime.js",
+      "download-manager.js",
       "renderer/**/*",
       "package.json",
       "build/icon.png"

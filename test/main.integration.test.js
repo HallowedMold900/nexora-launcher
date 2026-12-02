@@ -36,11 +36,22 @@ const V = {
   B: { id: 'vB', files: [{ primary: true, filename: 'b-1.jar', url: 'https://cdn.modrinth.com/b.jar', size: 30, hashes: { sha1: 'x' } }], dependencies: [] },
   LIB: { id: 'vLIB', files: [{ primary: true, filename: 'lib-3.jar', url: 'https://cdn.modrinth.com/lib.jar', size: 100, hashes: { sha1: 'l' } }], dependencies: [] },
 };
-let knownHashes = {}, updates = {};
+let knownHashes = {}, updates = {}, failCdn = false, mojangDown = false;
+const JAVA_SH = Buffer.from('#!/bin/sh\necho \'openjdk version "21.0.7" 2025-04-15\' >&2\n'), MODS = Buffer.from('modules-data');
+const RT_FILES = { '/v1/objects/rt21/java': JAVA_SH, '/v1/objects/rt21/modules': MODS };
+const RT_MANIFEST = { files: { bin: { type: 'directory' }, lib: { type: 'directory' },
+  'bin/java': { type: 'file', executable: true, downloads: { raw: { url: 'https://piston-data.mojang.com/v1/objects/rt21/java', sha1: sha1(JAVA_SH), size: JAVA_SH.length } } },
+  'lib/modules': { type: 'file', downloads: { raw: { url: 'https://piston-data.mojang.com/v1/objects/rt21/modules', sha1: sha1(MODS), size: MODS.length } } } } };
+const RT_ENTRY = [{ version: { name: '21.0.7' }, manifest: { url: 'https://piston-data.mojang.com/v1/objects/rt21/manifest.json', sha1: 'x', size: 99 } }];
+const RT_INDEX = { linux: { 'java-runtime-delta': RT_ENTRY }, 'windows-x64': { 'java-runtime-delta': RT_ENTRY }, 'mac-os': { 'java-runtime-delta': RT_ENTRY }, 'mac-os-arm64': { 'java-runtime-delta': RT_ENTRY } };
+const bodyResp = (buf) => { const parts = [buf.subarray(0, buf.length >> 1), buf.subarray(buf.length >> 1)]; let i = 0; return { ok: true, status: 200, headers: { get: k => k === 'content-length' ? String(buf.length) : null }, arrayBuffer: async () => buf, body: { getReader: () => ({ read: async () => i < parts.length ? { done: false, value: parts[i++] } : { done: true }, cancel() {} }) } }; };
 const json = (o, status = 200) => ({ ok: status < 400, status, json: async () => o, text: async () => JSON.stringify(o), headers: { get: () => null } });
 function mockFetch(url, o) {
   reqs.push({ url, method: o.method || 'GET', ua: o.headers && o.headers['User-Agent'], body: o.body });
   const u = new URL(url);
+  if (u.hostname === 'launchermeta.mojang.com' && u.pathname.endsWith('/all.json')) return Promise.resolve(mojangDown ? json({}, 500) : json(RT_INDEX));
+  if (u.hostname === 'piston-data.mojang.com') return Promise.resolve(u.pathname.endsWith('/manifest.json') ? json(RT_MANIFEST) : RT_FILES[u.pathname] ? bodyResp(RT_FILES[u.pathname]) : json({}, 404));
+  if (u.hostname === 'cdn.modrinth.com' && failCdn) return Promise.resolve(json({}, 503));
   if (u.hostname === 'cdn.modrinth.com') {
     const nm = path.basename(u.pathname), n = EXTRA[nm] ? EXTRA[nm].length : (FILES[nm] || 10), buf = EXTRA[nm] || Buffer.alloc(n, 7), parts = [buf.subarray(0, n >> 1), buf.subarray(n >> 1)]; let i = 0;
     return Promise.resolve({ ok: true, status: 200, headers: { get: k => k === 'content-length' ? String(n) : null }, arrayBuffer: async () => buf, body: { getReader: () => ({ read: async () => i < parts.length ? { done: false, value: parts[i++] } : { done: true } }) } });
@@ -59,7 +70,7 @@ function mockFetch(url, o) {
 
 (async () => {
   // main.js + тестовый экспорт внутренностей
-  const src = fs.readFileSync(path.join(PROJ, 'main.js'), 'utf8') + '\nmodule.exports.__t = { zipWrite, hideToTray, showFromTray, gameStarted, gameStopped, running, kdir, accStore, tray: () => tray, hidden: () => hiddenToTray };\n';
+  const src = fs.readFileSync(path.join(PROJ, 'main.js'), 'utf8') + '\nmodule.exports.__t = { dropRt: () => { rtCache = null; }, dm, procMem, sendStats, started, zipWrite, hideToTray, showFromTray, gameStarted, gameStopped, running, kdir, accStore, tray: () => tray, hidden: () => hiddenToTray };\n';
   const f = path.join(PROJ, '.main.test.js'); fs.writeFileSync(f, src);
   let T;
   try { T = require(f).__t; } finally { fs.rmSync(f, { force: true }); }
@@ -191,6 +202,7 @@ function mockFetch(url, o) {
   try { await handlers['launch'](null, { pid: 'p1', id: '1.21', ram: 2048 }); } catch (e) { none = e.message; }
   check('запуск без аккаунта по умолчанию: понятная ошибка сразу, без загрузок', none === 'Выберите аккаунт по умолчанию' && !reqs.some(r => r.url.includes('piston-meta')), none);
   check('после ошибки сборка не «залипла» в списке запущенных', !T.running.has('p1'));
+  const ts0 = (await H('dl:state')).tasks.filter(t => t.title === 'Minecraft 1.21'); check('неудачный запуск виден в окне загрузок с причиной', ts0.length === 1 && ts0[0].state === 'error' && ts0[0].error === 'Выберите аккаунт по умолчанию' && !ts0[0].retryable, ts0);
   await H('acc:select', rm.list.list[0].id);
 
   // ===== трей =====
@@ -207,6 +219,69 @@ function mockFetch(url, o) {
   check('трей: «не показывать после закрытия» → остаётся в трее', win.hidden && T.hidden() && trays.length === 2 && !trays[1].destroyed);
   trays[1].handlers.click();
   check('трей: клик по значку открывает окно и убирает значок', !win.hidden && trays[1].destroyed && !T.hidden());
+
+  // ===== загрузки: пауза, лимит, повтор, список задач =====
+  H('dl:clear'); fs.rmSync(path.join(T.kdir('p1', 'mods'), 'root2-1.jar'), { force: true }); fs.rmSync(path.join(T.kdir('p1', 'mods'), 'a-1.jar'), { force: true });
+  const mdir2 = T.kdir('p1', 'mods'); reqs.length = 0; sent.length = 0;
+  await H('dl:pause'); let doneP = false;
+  const instP = H('mr:install', { pid: 'p1', kind: 'mods', projectId: 'ROOT2', mc: '1.21', loader: 'Fabric', skip: ['A'] }).then(() => { doneP = true; });
+  await new Promise(r => setTimeout(r, 250));
+  check('пауза: установка стоит, на CDN запросов нет, файла нет', !doneP && !reqs.some(r => r.url.includes('cdn.modrinth.com')) && !fs.existsSync(path.join(mdir2, 'root2-1.jar')), reqs.map(r => r.url));
+  const st1 = await H('dl:state'); check('пауза: состояние paused=true, задача активна', st1.paused === true && st1.tasks.some(t => t.state === 'active'), st1);
+  await H('dl:resume'); await instP;
+  check('возобновление: установка завершилась', doneP && fs.existsSync(path.join(mdir2, 'root2-1.jar')));
+  const st2 = await H('dl:state'); const tk = st2.tasks.find(t => t.title === 'Установка: root2-1.jar');
+  check('в списке задач «Установка: root2-1.jar» завершена', tk && tk.state === 'done' && tk.total === 40 && tk.done === 40, tk);
+  check('окну уходят события dlq', sent.some(([c]) => c === 'dlq'));
+  // лимит скорости: 300 Б двумя кусками при ~1 КБ/с
+  fs.rmSync(path.join(mdir2, 'root2-1.jar'), { force: true }); fs.rmSync(path.join(mdir2, 'root-1.0.jar'), { force: true });
+  await H('dl:limit', 0.001); check('лимит применён (≈1048 Б/с)', (await H('dl:state')).limit === Math.round(0.001 * 1048576));
+  const tL = Date.now(); await H('mr:install', { pid: 'p1', kind: 'mods', projectId: 'ROOT', mc: '1.21', loader: 'Fabric', skip: ['LIB', 'NEW'] }); const dtL = Date.now() - tL;
+  check('лимит замедляет скачивание 300 Б (не быстрее ~140 мс)', dtL >= 120, dtL);
+  await H('dl:limit', 0); check('лимит 0 — без ограничения', (await H('dl:state')).limit === 0);
+  // повтор при ошибке
+  for (const n of ['root-1.0.jar', 'root2-1.jar']) fs.rmSync(path.join(mdir2, n), { force: true });
+  failCdn = true; let errI = null; try { await H('mr:install', { pid: 'p1', kind: 'mods', projectId: 'ROOT2', mc: '1.21', loader: 'Fabric', skip: ['A'] }); } catch (e) { errI = e.message; }
+  const failedT = (await H('dl:state')).tasks.find(t => t.state === 'error' && t.title === 'Установка: root2-1.jar');
+  check('сбой CDN: после 3 попыток ошибка, задача помечена «error» и доступна для повтора', /503/.test(errI || '') && failedT && failedT.retryable && failedT.tries === 2, { errI, failedT });
+  failCdn = false; check('повтор из окна запускает операцию заново', (await H('dl:retry', failedT.id)) === true);
+  await new Promise(r => setTimeout(r, 500));
+  check('после повтора файл на месте, упавшая задача заменена новой завершённой', fs.existsSync(path.join(mdir2, 'root2-1.jar')) && !(await H('dl:state')).tasks.some(t => t.id === failedT.id) && (await H('dl:state')).tasks.some(t => t.title === 'Установка: root2-1.jar' && t.state === 'done'));
+  check('«Повторить» для несуществующей/активной задачи — false', (await H('dl:retry', 99999)) === false);
+  H('dl:clear'); check('очистка убирает завершённые', (await H('dl:state')).tasks.length === 0);
+
+  // ===== помощник по Java =====
+  const isWin = process.platform === 'win32';
+  mojangDown = false; const a1 = await H('java:assist', '1.21.4');
+  check('помощник: для 1.21.4 нужна Java 21 (версию игры определили по оценке, сеть Mojang недоступна)', a1.need === 21 && a1.source === 'estimate', { need: a1.need, source: a1.source });
+  check('помощник: предложен рантайм Mojang 21.0.7 (delta)', a1.supported && a1.runtime && a1.runtime.major === 21 && a1.runtime.component === 'java-runtime-delta' && a1.runtime.name === '21.0.7', a1.runtime);
+  check('помощник: для 1.16.5 — Java 8, для 1.20.1 — 17, для 26.1 — 25', (await H('java:assist', '1.16.5')).need === 8 && (await H('java:assist', '1.20.1')).need === 17 && (await H('java:assist', '26.1')).need === 25);
+  check('помощник: мусорный id версии не ломает', (await H('java:assist', '../../etc')).need === 17);
+  check('помощник: у найденных Java есть оценка fit', a1.found.every(j => ['exact', 'newer', 'older'].includes(j.fit) && j.major > 0));
+  T.dropRt(); mojangDown = true; const a2 = await H('java:assist', '1.21.4');
+  check('помощник: Mojang недоступен → offline=true, рантайма нет, но список и версия есть', a2.offline === true && a2.runtime === null && a2.need === 21, { offline: a2.offline, runtime: a2.runtime }); mojangDown = false; T.dropRt();
+  if (!isWin) {
+    sent.length = 0; reqs.length = 0;
+    const dj = await H('java:download', '1.21.4'); const jdir = path.join(tmp, '.nexora', 'java', 'mojang-java-runtime-delta');
+    check('скачивание Java: установлена в ROOT/java/mojang-…, версия 21, исполняемая', dj.major === 21 && dj.path.startsWith(jdir) && fs.existsSync(path.join(jdir, 'bin', 'java')) && (fs.statSync(path.join(jdir, 'bin', 'java')).mode & 0o100) !== 0, dj);
+    check('скачивание Java: временной папки нет', !fs.existsSync(path.join(tmp, '.nexora', 'java-tmp', 'mojang-java-runtime-delta')));
+    check('скачивание Java: прогресс в байтах и задача «Java 21 (Mojang)» завершена', evs('java').some(e => e.unit === 'bytes' && e.total === JAVA_SH.length + MODS.length) && (await H('dl:state')).tasks.some(t => t.title === 'Java 21 (Mojang)' && t.state === 'done'));
+    const lst = await H('java:list'); check('новая Java появилась в общем списке', lst.some(j => j.path === dj.path && j.major === 21));
+    const a3 = await H('java:assist', '1.21.4'); check('после установки помощник рекомендует её (fit=exact)', a3.recommended === dj.path && a3.found.find(j => j.path === dj.path).fit === 'exact', { rec: a3.recommended });
+    reqs.length = 0; const dj2 = await H('java:download', '1.21.4'); check('повторное скачивание не обращается к сети', dj2.path === dj.path && !reqs.some(r => r.url.includes('piston-data')));
+  }
+
+  // ===== статистика запущенных игр =====
+  const mem = await T.procMem(process.pid);
+  check('процесс: память читается (' + process.platform + ')', mem > 1e6 || (isWin && mem >= 0) , mem);
+  const child = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(()=>{},4000)']);
+  await new Promise(r => setTimeout(r, 400)); // дать процессу запуститься
+  T.running.set('pS', child); T.started.set('pS', Date.now() - 65000); sent.length = 0; await T.sendStats();
+  const gs = sent.filter(([c]) => c === 'gstats').pop(); const g1 = gs && gs[1].pS;
+  check('gstats: у запущенной сборки есть память и время старта', g1 && g1.mem > 1e6 && g1.since > 0, gs);
+  T.running.set('pNull', null); sent.length = 0; await T.sendStats();
+  check('gstats: сборка, которая ещё стартует (процесса нет), пропускается', !sent.filter(([c]) => c === 'gstats').pop()[1].pNull);
+  child.kill(); T.running.delete('pS'); T.running.delete('pNull'); T.started.delete('pS');
   console.log('\nИТОГ: ' + pass + ' прошло, ' + fail + ' не прошло');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('СБОЙ СТЕНДА', e); fs.rmSync(path.join(PROJ, '.main.test.js'), { force: true }); process.exit(2); });

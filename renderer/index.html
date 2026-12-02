@@ -301,6 +301,62 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
 .frow.dep{cursor:pointer}
 .frow.dep input[type=checkbox]{flex:none;accent-color:var(--primary);width:20px;height:20px}
 .frow.dep.dim{opacity:.45}
+/* Шапка: загрузки */
+.topr{display:flex;gap:8px;align-items:stretch}
+.dlb{position:relative;display:grid;place-items:center;width:44px;padding:0;border-radius:22px}
+.dlb svg{width:22px;height:22px;fill:currentColor}
+.dlb .bdg{position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--primary);color:var(--on-primary,#fff);font-size:11px;font-weight:600;display:grid;place-items:center}
+.dlb .bdg[hidden]{display:none}
+.dlb{overflow:visible}
+.dlb::after{border-radius:inherit}
+.dlb.pz .bdg{background:#E8710A}
+/* Окно «Загрузки» */
+.dlg .card.qwin{width:min(660px,100%);max-height:88vh;overflow:auto}
+.qhead{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:4px 0 12px}
+.qctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.qctl .msel{width:170px;flex:none}
+.qctl .msb{padding:9px 12px}
+.qrow{padding:10px 0;border-bottom:1px solid var(--outline-v)}
+.qrow:last-child{border-bottom:0}
+.qt{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.qt strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.qt span{flex:none;color:var(--on-variant);font-size:13px}
+.qs{font-size:13px;color:var(--on-variant);margin:2px 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qrow.err .qs{color:#B3261E;white-space:normal}
+.qrow.done .bar i{background:#2E7D32}
+.qwarn{color:#B35400}
+/* Запущенные сборки */
+.live{color:#2E7D32;font-weight:500}
+.live::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:6px;animation:lvp 1.6s ease-in-out infinite}
+@keyframes lvp{50%{opacity:.3}}
+.btn.t.stopb{color:#B3261E}
+@media (prefers-reduced-motion:reduce){.live::before{animation:none}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .live{color:#81C995}:root:not([data-theme="light"]) .btn.t.stopb{color:#F2B8B5}}
+:root[data-theme="dark"] .live{color:#81C995}:root[data-theme="dark"] .btn.t.stopb{color:#F2B8B5}
+/* Помощник по Java */
+.dlg .card.jwin{width:min(600px,100%);max-height:90vh;overflow:auto}
+.jrow{cursor:pointer}
+.jrow input[type=radio]{flex:none;accent-color:var(--primary);width:20px;height:20px}
+.jrow.dis{opacity:.5;cursor:default}
+.fit{font-size:12px;padding:2px 8px;border-radius:10px;flex:none;white-space:nowrap}
+.fit.exact{background:rgba(46,125,50,.16);color:#2E7D32}
+.fit.newer{background:rgba(232,113,10,.16);color:#B35400}
+.fit.older{background:rgba(179,38,30,.14);color:#B3261E}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .fit.exact{color:#81C995}:root:not([data-theme="light"]) .fit.newer{color:#FFB77C}:root:not([data-theme="light"]) .fit.older{color:#F2B8B5}}
+:root[data-theme="dark"] .fit.exact{color:#81C995}:root[data-theme="dark"] .fit.newer{color:#FFB77C}:root[data-theme="dark"] .fit.older{color:#F2B8B5}
+/* Мастер первого запуска */
+.dlg .card.wwin{width:min(560px,100%);max-height:92vh;overflow:auto}
+.wdots{display:flex;gap:6px;margin:6px 0 4px}
+.wdots i{flex:1;height:4px;border-radius:2px;background:var(--outline-v)}
+.wdots i.on{background:var(--primary)}
+.wstep{min-height:250px;padding-top:8px}
+.wbox{padding:12px 14px;border-radius:14px;background:var(--sc);margin:12px 0;font-size:14px;overflow-wrap:anywhere}
+.wbox.ok{background:rgba(46,125,50,.12)}.wbox.wn{background:rgba(232,113,10,.14)}
+.wbox small{display:block;color:var(--on-variant);margin-top:2px}
+.wbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.wsum{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0;font-size:15px}
+.wsum span:nth-child(odd){color:var(--on-variant)}
+.wacts{display:flex;justify-content:space-between;gap:8px;margin-top:12px}
 </style>
 </head>
 <body>
@@ -322,7 +378,8 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
       <h1 id="title">Главная</h1>
       <p class="sub" id="subtitle">Выберите сборку и запускайте игру</p>
     </div>
-    <button class="acct" id="acct"><span class="av" id="av">S</span><span id="nick">Steve</span></button>
+    <div class="topr"><button class="acct dlb" id="dlBtn" aria-label="Загрузки" title="Загрузки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg><span class="bdg" id="dlBadge" hidden></span></button>
+    <button class="acct" id="acct"><span class="av" id="av">S</span><span id="nick">Steve</span></button></div>
   </div>
 
   <!-- Главная -->
@@ -403,6 +460,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
       <div class="card"><h2>Запуск игры</h2>
         <label style="display:flex;gap:8px;align-items:center;margin-top:4px"><input type="checkbox" id="trayOn" style="accent-color:var(--primary)"><span>Прятать лаунчер в трей при запуске игры</span></label>
         <label style="display:flex;gap:8px;align-items:center;margin-top:12px;margin-left:26px"><input type="checkbox" id="trayBack" checked style="accent-color:var(--primary)"><span>Показывать лаунчер снова, когда игра закроется</span></label>
+        <button class="btn t" id="wizOpen" style="margin-top:12px;margin-left:-12px">Мастер настройки…</button>
       </div>
       <div class="card"><h2>Язык</h2><div class="field" style="margin:0"><select id="lang" aria-label="Язык"><option value="auto">Системный</option><option value="ru">Русский</option><option value="en">English</option><option value="uk">Українська</option></select></div></div>
       <div class="card">
@@ -420,7 +478,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
       <div class="card">
         <h2>Java</h2>
         <div class="field"><label for="java">Версия Java</label>
-          <select id="java"><option value="auto">Автоматически (рекомендуется)</option></select><div class="row" style="justify-content:flex-start;margin-top:4px"><button class="btn t" id="javaAdd">Добавить Java</button><button class="btn t" id="javaRef">Обновить список</button></div></div>
+          <select id="java"><option value="auto">Автоматически (рекомендуется)</option></select><div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:0 4px;margin-top:4px"><button class="btn t" id="javaHelp">Помощник по Java</button><button class="btn t" id="javaAdd">Добавить Java</button><button class="btn t" id="javaRef">Обновить список</button></div></div>
         <div class="field" style="margin:0"><label for="jvm">Аргументы JVM</label><input type="text" id="jvm" value="-XX:+UseG1GC"></div>
       </div>
       <div class="card">
@@ -442,6 +500,14 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
   </section>
 </main>
 
+<div class="dlg" id="wdlg" role="dialog" aria-modal="true" aria-labelledby="wStepT">
+  <div class="card wwin">
+    <p class="sub" id="wStepT"></p>
+    <div class="wdots" id="wDots"></div>
+    <div class="wstep" id="wBody"></div>
+    <div class="wacts"><button class="btn t" id="wSkip">Пропустить</button><span style="display:flex;gap:8px"><button class="btn t" id="wBack">Назад</button><button class="btn" id="wNext">Далее</button></span></div>
+  </div>
+</div>
 <div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dt">
   <div class="card accwin" style="max-height:92vh;overflow:auto">
     <h2 id="dt">Учётные записи</h2>
@@ -473,6 +539,27 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
       <button class="btn" id="elyGo">Войти</button>
     </div>
     <div class="acts" style="margin-top:16px"><button class="btn t" id="accClose">Закрыть</button></div>
+  </div>
+</div>
+<div class="dlg" id="jdlg" role="dialog" aria-modal="true" aria-labelledby="jt">
+  <div class="card jwin">
+    <h2 id="jt">Помощник по Java</h2>
+    <div class="field"><label for="jMc">Версия Minecraft</label><select id="jMc"></select></div>
+    <p class="sub" id="jNeed" style="margin-bottom:8px"></p>
+    <div id="jList"></div>
+    <div class="wbtns"><button class="btn t" id="jFile">Выбрать файл Java…</button><button class="btn" id="jDl" style="display:none"></button></div>
+    <p class="sub" id="jState" style="margin:10px 0 0"></p>
+    <div class="field" style="margin:14px 0 0"><label for="jScope">Применить</label><select id="jScope"></select></div>
+    <div class="acts" style="margin-top:12px"><button class="btn t" id="jClose">Закрыть</button><button class="btn" id="jUse">Использовать выбранную</button></div>
+  </div>
+</div>
+<div class="dlg" id="qdlg" role="dialog" aria-modal="true" aria-labelledby="qt">
+  <div class="card qwin">
+    <h2 id="qt">Загрузки</h2>
+    <div class="qhead"><span class="sub" id="qSpeed"></span>
+      <div class="qctl"><label class="sub" for="qLimit">Лимит скорости</label><select id="qLimit"></select><button class="btn" id="qPause">Пауза</button></div></div>
+    <div id="qList"></div>
+    <div class="acts"><button class="btn t" id="qClear">Очистить завершённые</button><button class="btn t" id="qClose">Закрыть</button></div>
   </div>
 </div>
 <div class="dlg" id="pdlg" role="dialog" aria-modal="true"><div class="card" id="pBody" style="width:min(520px,100%);max-height:85vh;overflow:auto"></div></div>
@@ -639,6 +726,49 @@ const I18N={
 "Окно игры":["Game window","Вікно гри"],
 "Размер окна по умолчанию. В настройках сборки можно задать свой.":["Default window size. A pack can set its own in its settings.","Типовий розмір вікна. У налаштуваннях збірки можна задати свій."],
 "Зависимости (отметьте, что скачать)":["Dependencies (tick what to download)","Залежності (позначте, що завантажити)"],
+"Загрузки":["Downloads","Завантаження"],
+"Пауза":["Pause","Пауза"],
+"Продолжить":["Resume","Продовжити"],
+"Лимит скорости":["Speed limit","Ліміт швидкості"],
+"Без ограничений":["Unlimited","Без обмежень"],
+"МБ/с":["MB/s","МБ/с"],
+"/с":["/s","/с"],
+"Очистить завершённые":["Clear finished","Очистити завершені"],
+"Нет загрузок":["No downloads","Немає завантажень"],
+"Повторить":["Retry","Повторити"],
+"повтор":["retry","повтор"],
+"Обновление модов":["Updating mods","Оновлення модів"],
+"Модпак":["Modpack","Модпак"],
+"Импорт сборки":["Importing pack","Імпорт збірки"],
+"Стоп":["Stop","Стоп"],
+"Помощник по Java":["Java assistant","Помічник з Java"],
+"Проверяем Java…":["Checking Java…","Перевіряємо Java…"],
+"Подходит":["Suitable","Підходить"],
+"Новее нужной":["Newer than needed","Новіша за потрібну"],
+"Слишком старая":["Too old","Занадто стара"],
+"Подходящая Java не найдена":["No suitable Java found","Відповідну Java не знайдено"],
+"Подходящая Java найдена":["Suitable Java found","Відповідну Java знайдено"],
+"Выбрать файл Java…":["Choose Java file…","Вибрати файл Java…"],
+"Скачать Java":["Download Java","Завантажити Java"],
+"Нет связи с Mojang: скачать Java не получится":["Can’t reach Mojang: Java can’t be downloaded","Немає зв’язку з Mojang: Java не завантажити"],
+"Нужная версия Java уже есть":["The required Java is already installed","Потрібна версія Java вже є"],
+"Скачиваем Java… ход загрузки — в окне «Загрузки»":["Downloading Java… progress is in the Downloads window","Завантажуємо Java… перебіг — у вікні «Завантаження»"],
+"Java установлена":["Java installed","Java встановлено"],
+"Java выбрана":["Java selected","Java вибрано"],
+"Выберите Java из списка":["Choose Java from the list","Виберіть Java зі списку"],
+"Применить":["Apply to","Застосувати до"],
+"Использовать выбранную":["Use selected","Використати обрану"],
+"Ко всем сборкам":["All profiles","Усі збірки"],
+"Только к сборке":["Only profile","Лише збірка"],
+"Мастер настройки…":["Setup wizard…","Майстер налаштування…"],
+"Пропустить":["Skip","Пропустити"],
+"Далее":["Next","Далі"],
+"Аккаунт":["Account","Обліковий запис"],
+"Сборка":["Profile","Збірка"],
+"Аккаунт не выбран":["No account selected","Обліковий запис не вибрано"],
+"Другие аккаунты…":["Other accounts…","Інші облікові записи…"],
+"Создайте или выберите аккаунт":["Create or choose an account","Створіть або виберіть обліковий запис"],
+"Версия игры":["Game version","Версія гри"],
 "Не удалось установить загрузчик (код {0})":["Loader installation failed (code {0})","Не вдалося встановити завантажувач (код {0})"],
 "Игра закрыта, код {0}":["Game closed, code {0}","Гру закрито, код {0}"]};
 function tr(s){
@@ -675,11 +805,10 @@ function renderLoaders(sel){
   $("#loader").innerHTML=LOADERS.map(l=>`<button data-l="${l}" aria-pressed="${l===sel}">${icon(l)}${l}</button>`).join("");
   }
 const versions=["1.21.4","1.21.1","1.20.4","1.20.1","1.19.4","1.18.2","1.16.5","1.12.2","1.8.9"];
-let profiles=[
-  {n:"Выживание",v:"1.21.4",l:"Vanilla"},
-  {n:"Сборка с модами",v:"1.20.1",l:"Fabric"},
-  {n:"Классика PvP",v:"1.8.9",l:"Forge"}
-];
+let profiles=[];
+// Раньше лаунчер сам создавал три сборки. Нетронутые (ни разу не запускались и не менялись) убираем один раз.
+const OLD_DEFAULTS=[["Выживание","1.21.4","Vanilla"],["Сборка с модами","1.20.1","Fabric"],["Классика PvP","1.8.9","Forge"]];
+const untouchedDefault=p=>OLD_DEFAULTS.some(d=>p.n===d[0]&&p.v===d[1]&&p.l===d[2])&&!(p.last||p.played||p.img||p.col||p.pin||p.ram||p.jvm||p.java||p.lv||p.ww||p.wh||p.fullscreen);
 let cur=0,running=false;
 const titles={home:["Главная","Выберите сборку и запускайте игру"],profiles:["Сборки","Версии, загрузчики и параметры"],settings:["Настройки","Лаунчер и Minecraft"],edit:["Изменение сборки","Версия, моды, миры и другое"],skins:["Скины","3D-превью и смена скина"],browse:["Каталог","Моды, ресурсы и шейдеры из Modrinth"]};
 
@@ -701,7 +830,7 @@ function relTime(ts){
 function renderRecent(){
   $("#recentWrap").style.display=profiles.length>1?"":"none";
   const L=profiles.map((p,i)=>({p,i})).sort((a,b)=>(b.p.last||0)-(a.p.last||0)).slice(0,8);
-  $("#recent").innerHTML=L.map(({p,i})=>`<button class="rc" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${esc(p.v)} · ${esc(p.l)}${RUN.has(p.id)?" · "+tr("Запущено"):""}</small></span></button>`).join("");
+  $("#recent").innerHTML=L.map(({p,i})=>`<button class="rc" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${esc(p.v)} · ${esc(p.l)}${RUN.has(p.id)?` · <span class="live">${tr("Запущено")}</span>`:""}</small></span></button>`).join("");
 }
 function renderHome(){
   queueMicrotask(updPlay);
@@ -712,7 +841,7 @@ function renderHome(){
   $("#hPic").innerHTML=p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l);
   $("#hPic").style.background=p.col&&!p.img?p.col:"";
   $("#hMeta").innerHTML=`<span class="chip">${esc(p.v)}</span><span class="chip">${icon(p.l)}${esc(p.l)}${p.lv?" "+esc(p.lv):""}</span><span class="chip">${fmtMem(+(p.ram||$("#ram").value)||0)}</span>`;
-  $("#hStat").textContent=tr("Последний запуск")+": "+(p.last?relTime(p.last):tr("никогда"))+" · "+tr("Время в игре")+": "+fmtDur(p.played||0);
+  $("#hStat").textContent=RUN.has(p.id)?liveText(p.id):tr("Последний запуск")+": "+(p.last?relTime(p.last):tr("никогда"))+" · "+tr("Время в игре")+": "+fmtDur(p.played||0);
   renderRecent();
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -725,7 +854,7 @@ let PV="list",PQ="";
 function renderProfiles(){
   const q=PQ.toLowerCase();
   const L=profiles.map((p,i)=>({p,i})).filter(x=>!q||x.p.n.toLowerCase().includes(q)).sort((a,b)=>!!b.p.pin-!!a.p.pin);
-  $("#plist").innerHTML=L.map(({p,i})=>`<div class="prof${PV==="grid"?" tile":""}" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${esc(p.v)} · ${esc(p.l)}${RUN.has(p.id)?" · "+tr("Запущено"):""}</small></span><span class="pa"><button class="btn t ic${p.pin?" on":""}" data-a="pin" title="${tr("Закрепить")}" aria-label="${tr("Закрепить")}"><svg viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></button><button class="btn t" data-a="edit">${tr("Изменить")}</button><button class="btn t" data-a="del">${tr("Удалить")}</button></span></div>`).join("")||`<p class="sub">${tr("Здесь пока пусто")}</p>`;
+  $("#plist").innerHTML=L.map(({p,i})=>`<div class="prof${PV==="grid"?" tile":""}" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${esc(p.v)} · ${esc(p.l)}${RUN.has(p.id)?` · <span class="live" data-id="${esc(p.id)}">${esc(liveText(p.id))}</span>`:""}</small></span><span class="pa">${RUN.has(p.id)?`<button class="btn t stopb" data-a="stop">${tr("Стоп")}</button>`:""}<button class="btn t ic${p.pin?" on":""}" data-a="pin" title="${tr("Закрепить")}" aria-label="${tr("Закрепить")}"><svg viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></button><button class="btn t" data-a="edit">${tr("Изменить")}</button><button class="btn t" data-a="del">${tr("Удалить")}</button></span></div>`).join("")||`<p class="sub">${tr("Здесь пока пусто")}</p>`;
 }
 function applyPV(){$("#plist").classList.toggle("grid",PV==="grid");$$("#pview button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.m===PV))}
 $("#pview").onclick=e=>{const b=e.target.closest("button");if(!b)return;PV=b.dataset.m;applyPV();renderProfiles();persist()};
@@ -734,6 +863,7 @@ $("#plist").onclick=e=>{
   const row=e.target.closest(".prof");if(!row)return;
   const i=+row.dataset.i,a=e.target.closest("button")?.dataset.a;
   if(a==="pin"){profiles[i].pin=!profiles[i].pin;persist();renderProfiles();return}
+  if(a==="stop"){api.stop(profiles[i].id);return}
   cur=i;
   if(a==="del"){delProfile(i);return}
   persist();renderProfiles();renderHome();
@@ -896,9 +1026,9 @@ $("#play").onclick=async()=>{
   if(running)return;const p=profiles[cur];if(!p){$("#addP").click();return}if(RUN.has(p.id)){api.stop(p.id);return}
     running=true;$("#play").disabled=true;updPresence();$("#playTxt").textContent=tr("Загрузка…");$("#prog").classList.add("on");
   try{await api.launch({id:p.v,pid:p.id,name:p.n,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||$("#java").value,ww:p.ww||+$("#gW").value||undefined,wh:p.wh||+$("#gH").value||undefined,fullscreen:!!(p.fullscreen||$("#gFs").checked)});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
-  catch(e){log(tr("Ошибка: ")+tr(errText(e)));if(/аккаунт по умолчанию/.test(errText(e))){snack(tr(errText(e)));accOpen()}else snack("Не удалось запустить, подробности в консоли")}
+  catch(e){log(tr("Ошибка: ")+tr(errText(e)));if(/аккаунт по умолчанию/.test(errText(e))){snack(tr(errText(e)));accOpen()}else if(/^Java не найдена\. Нужна Java/.test(errText(e))){snack(tr(errText(e)));javaHelperOpen(p.v,{scope:"p"})}else snack("Не удалось запустить, подробности в консоли")}
   setTimeout(()=>{running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");$("#barI").style.width="0"},2000)};
-async function persist(){await api.setConfig({profiles,cur,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:$("#java").value,lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,v:2})}
+async function persist(){await api.setConfig({profiles,cur,wizardDone:WIZ_DONE,defaultsCleaned:true,dlLimit:DL_LIMIT,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:$("#java").value,lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,v:2})}
 
 /* Настройки */
 $("#ram").oninput=e=>{e.target.value=e.target.value.replace(/\D/g,"");updMem();renderHome();persist()};
@@ -1422,11 +1552,192 @@ api.on("instprog",o=>{
   $("#ipP").textContent=!known?"":bytes?fmtSize(Math.max(0,o.done))+" / "+fmtSize(o.total)+" · "+pc+"%":o.done+" / "+o.total;
 });
 
+/* ---- Загрузки: очередь, пауза, лимит скорости, повтор ---- */
+let QS={paused:false,limit:0,speed:0,active:0,tasks:[]},DL_LIMIT=0,WIZ_DONE=false;
+const T3=(ru,en,uk)=>LANG==="en"?en:LANG==="uk"?uk:ru;
+const qTitle=t=>{const i=t.indexOf(": ");return i>0?tr(t.slice(0,i))+t.slice(i):tr(t)};
+const qLabel=l=>String(l||"").replace(/^повтор (\d+\/\d+)/,(_,n)=>tr("повтор")+" "+n);
+const qProg=t=>t.unit==="percent"?Math.round(t.done)+"%":t.unit==="bytes"?(t.total?fmtSize(t.done)+" / "+fmtSize(t.total):fmtSize(t.done)):(t.total?t.done+" / "+t.total:"");
+const qPct=t=>t.state==="done"?100:t.total>0?Math.max(0,Math.min(100,t.done/t.total*100)):0;
+function qLimitOpts(){
+  const mb=QS.limit/1048576,vals=[0,1,2,5,10,25];
+  if(QS.limit>0&&!vals.some(v=>Math.abs(v-mb)<0.005))vals.push(+mb.toFixed(2));
+  $("#qLimit").innerHTML=vals.sort((a,b)=>a-b).map(v=>`<option value="${v}">${v?v+" "+tr("МБ/с"):tr("Без ограничений")}</option>`).join("");
+  $("#qLimit").value=String(+mb.toFixed(2)||0);
+}
+function qRender(){
+  const n=QS.active,b=$("#dlBadge");b.hidden=!n;b.textContent=n;$("#dlBtn").classList.toggle("pz",!!QS.paused&&n>0);
+  if(!$("#qdlg").classList.contains("on"))return;
+  $("#qSpeed").textContent=QS.paused?tr("Пауза"):QS.speed>0?"↓ "+fmtSize(QS.speed)+tr("/с"):"";
+  $("#qPause").textContent=tr(QS.paused?"Продолжить":"Пауза");
+  if(document.activeElement!==$("#qLimit"))qLimitOpts();
+  $("#qList").innerHTML=[...QS.tasks].reverse().map(t=>{
+    const st=t.state==="error"?"err":t.state==="done"?"done":"";
+    const sub=t.state==="error"?esc(tr(t.error)):t.state==="done"?tr("Готово"):t.warn?`<span class="qwarn">${esc(qLabel(t.label))} · ${esc(t.warn)}</span>`:esc(qLabel(t.label)||(t.state==="active"&&QS.paused?tr("Пауза"):""));
+    return `<div class="qrow ${st}" data-id="${t.id}"><div class="qt"><strong title="${esc(t.title)}">${esc(qTitle(t.title))}</strong><span>${t.state==="active"?esc(qProg(t)):""}</span></div><div class="qs">${sub}</div>${t.state==="error"?(t.retryable?`<button class="btn t" data-retry="${t.id}">${tr("Повторить")}</button>`:""):`<div class="bar"><i style="width:${qPct(t).toFixed(1)}%"></i></div>`}</div>`;
+  }).join("")||`<p class="sub" style="padding:12px 0">${tr("Нет загрузок")}</p>`;
+}
+api.on("dlq",s=>{QS=s;qRender()});
+$("#dlBtn").onclick=async()=>{try{QS=await api.dlState()}catch(e){}$("#qdlg").classList.add("on");qRender()};
+$("#qClose").onclick=()=>$("#qdlg").classList.remove("on");
+$("#qdlg").onclick=e=>{if(e.target.id==="qdlg")$("#qdlg").classList.remove("on")};
+$("#qPause").onclick=async()=>{try{QS=await(QS.paused?api.dlResume():api.dlPause());qRender()}catch(e){snack(errText(e))}};
+$("#qLimit").onchange=async()=>{DL_LIMIT=+$("#qLimit").value||0;try{QS=await api.dlLimit(DL_LIMIT)}catch(e){}persist();qLimitOpts();qRender()};
+$("#qClear").onclick=async()=>{try{QS=await api.dlClear();qRender()}catch(e){}};
+$("#qList").onclick=async e=>{const b=e.target.closest("[data-retry]");if(!b)return;try{await api.dlRetry(+b.dataset.retry)}catch(er){snack(errText(er))}};
+
+/* ---- Запущенные сборки: время работы и память ---- */
+let GST={};
+const pad2=n=>String(n).padStart(2,"0");
+function fmtClock(ms){const s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}:${pad2(m)}:${pad2(s%60)}`:`${m}:${pad2(s%60)}`}
+function liveText(id){const g=GST[id],t0=(g&&g.since)||START[id],parts=[tr("Запущено")];if(t0)parts.push(fmtClock(Date.now()-t0));if(g&&g.mem){const mb=g.mem/1048576;parts.push(mb>=1024?(mb/1024).toFixed(1)+" "+tr("ГБ"):Math.round(mb)+" "+tr("МБ"))}return parts.join(" · ")}
+function renderLive(){$$(".live[data-id]").forEach(el=>{el.textContent=liveText(el.dataset.id)});const p=profiles[cur];if(p&&RUN.has(p.id))$("#hStat").textContent=liveText(p.id)}
+api.on("gstats",o=>{GST=o;renderLive()});
+setInterval(()=>{if(RUN.size)renderLive()},1000);
+
+/* ---- Помощник по Java ---- */
+let JSEL=null,JMC=null;
+const jd=$("#jdlg");
+function javaHelperOpen(mc,opts={}){
+  const sel=$("#jMc"),p=profiles[cur],list=versions.slice();
+  JMC=mc||(p&&p.v)||list[0]||"1.21";if(!list.includes(JMC))list.unshift(JMC);
+  sel.innerHTML=list.map(v=>`<option>${esc(v)}</option>`).join("");sel.value=JMC;
+  $("#jScope").innerHTML=`<option value="all">${tr("Ко всем сборкам")}</option>`+(p?`<option value="p">${tr("Только к сборке")} «${esc(p.n)}»</option>`:"");
+  $("#jScope").value=opts.scope==="p"&&p?"p":"all";
+  JSEL=($("#jScope").value==="p"&&p&&p.java)||($("#java").value!=="auto"?$("#java").value:null);
+  $("#jState").textContent="";jd.classList.add("on");jRefresh();
+}
+async function jRefresh(){
+  const mc=JMC;
+  $("#jList").innerHTML=`<div class="qrow" aria-hidden="true"><div class="sk" style="height:14px;width:60%;margin-bottom:8px"></div><div class="sk" style="height:11px;width:80%"></div></div>`;
+  $("#jNeed").textContent=tr("Проверяем Java…");$("#jDl").style.display="none";
+  let r;try{r=await api.javaAssist(mc)}catch(e){$("#jNeed").textContent=tr(errText(e));$("#jList").innerHTML="";return}
+  if(mc!==JMC)return;
+  $("#jNeed").textContent=T3(`Для Minecraft ${mc} нужна Java ${r.need}`,`Minecraft ${mc} needs Java ${r.need}`,`Для Minecraft ${mc} потрібна Java ${r.need}`)+(r.source==="estimate"?T3(" (по оценке: нет связи с Mojang)"," (estimated: Mojang is unreachable)"," (за оцінкою: немає зв’язку з Mojang)"):"");
+  if(!r.found.some(j=>j.path===JSEL&&j.fit!=="older"))JSEL=r.recommended;
+  const fit=f=>`<span class="fit ${f}">${tr(f==="exact"?"Подходит":f==="newer"?"Новее нужной":"Слишком старая")}</span>`;
+  $("#jList").innerHTML=r.found.length?r.found.map(j=>`<label class="frow jrow${j.fit==="older"?" dis":""}"><input type="radio" name="jv" value="${esc(j.path)}" ${j.path===JSEL?"checked":""} ${j.fit==="older"?"disabled":""}><span class="grow"><strong>Java ${j.major}</strong> <small>${esc(j.version)}${j.vendor?" · "+esc(j.vendor):""} · ${esc(j.arch)}</small><br><small>${esc(j.path)}</small></span>${fit(j.fit)}</label>`).join(""):`<p class="sub" style="padding:8px 0">${tr("Подходящая Java не найдена")}</p>`;
+  const have=r.found.some(j=>j.fit==="exact"),b=$("#jDl");
+  if(!r.supported){b.style.display="none";$("#jState").textContent=T3(`Для этой системы у Mojang нет готовой Java. Установите Java ${r.need} вручную и выберите файл.`,`Mojang has no ready-made Java for this system. Install Java ${r.need} manually and choose the file.`,`Для цієї системи в Mojang немає готової Java. Встановіть Java ${r.need} вручну й виберіть файл.`)}
+  else if(r.offline||!r.runtime){b.style.display="none";if(!have)$("#jState").textContent=tr("Нет связи с Mojang: скачать Java не получится")}
+  else if(!have){b.style.display="";b.textContent=tr("Скачать Java")+" "+r.runtime.major}
+  else $("#jState").textContent=tr("Нужная версия Java уже есть")
+}
+$("#jMc").onchange=()=>{JMC=$("#jMc").value;$("#jState").textContent="";jRefresh()};
+$("#jList").onchange=e=>{if(e.target.name==="jv")JSEL=e.target.value};
+$("#jDl").onclick=async()=>{
+  const b=$("#jDl");b.disabled=true;$("#jState").textContent=tr("Скачиваем Java… ход загрузки — в окне «Загрузки»");
+  try{const r=await api.javaDownload(JMC);await loadJava(null);JSEL=r.path;snack("Java установлена");await jRefresh()}
+  catch(e){$("#jState").textContent=tr(errText(e))}
+  finally{b.disabled=false}
+};
+$("#jFile").onclick=async()=>{
+  try{const r=await api.javaAdd();if(r){await loadJava(null);JSEL=r.path;await jRefresh()}}
+  catch(e){const m=String(e.message),i=m.indexOf("Это не Java");$("#jState").textContent=i>=0?tr(m.slice(i)):errText(e)}
+};
+$("#jUse").onclick=async()=>{
+  if(!JSEL){snack("Выберите Java из списка");return}
+  const p=profiles[cur];
+  if($("#jScope").value==="p"&&p)p.java=JSEL;
+  else{await loadJava(JSEL);$("#java").value=JSEL}
+  persist();fillForm();jd.classList.remove("on");snack("Java выбрана")
+};
+$("#jClose").onclick=()=>jd.classList.remove("on");
+jd.onclick=e=>{if(e.target===jd)jd.classList.remove("on")};
+$("#javaHelp").onclick=()=>javaHelperOpen();
+
+/* ---- Мастер первого запуска ---- */
+const wd=$("#wdlg"),WSTEPS=["Аккаунт","Java","Память","Сборка","Готово"],WLOADERS=["Vanilla","Fabric","Quilt","Forge","NeoForge"];
+let W={step:0};
+const recommendRam=total=>{const gb=total/1073741824;return gb<=4?2048:gb<=6?3072:gb<=8?4096:gb<=12?5120:6144};
+function wizOpen(){W={step:0,name:T3("Моя сборка","My profile","Моя збірка"),loader:"Vanilla",ver:versions[0],ram:null,pid:null};wd.classList.add("on");wizRender()}
+function wizClose(){WIZ_DONE=true;persist();wd.classList.remove("on")}
+async function wizRender(){
+  const s=W.step,my=W.token=(W.token||0)+1;
+  $("#wDots").innerHTML=WSTEPS.map((_,i)=>`<i class="${i<=s?"on":""}"></i>`).join("");
+  $("#wStepT").textContent=T3(`Шаг ${s+1} из ${WSTEPS.length}`,`Step ${s+1} of ${WSTEPS.length}`,`Крок ${s+1} з ${WSTEPS.length}`)+" · "+tr(WSTEPS[s]);
+  $("#wBack").style.visibility=s>0&&s<4?"visible":"hidden";$("#wNext").style.display=s<4?"":"none";$("#wSkip").style.display=s<4?"":"none";
+  const html=await WV[s]();if(my!==W.token)return;
+  $("#wBody").innerHTML=html;
+  if(s===2){$("#wRam").oninput=()=>{$("#wRamV").textContent=fmtMem(+$("#wRam").value)}}
+  if(s===3){renderWL()}
+}
+function renderWL(){$("#wLoader").innerHTML=WLOADERS.map(l=>`<button data-wl="${l}" aria-pressed="${l===W.loader}">${icon(l)}${l}</button>`).join("")}
+const WV=[
+  async()=>{
+    await accLoad();const a=actRec();
+    return `<h2>${tr("Аккаунт")}</h2><p class="sub">${T3("Войдите через Microsoft, чтобы играть на лицензионных серверах, или создайте автономный аккаунт — для одиночной игры и серверов без проверки.","Sign in with Microsoft to play on licensed servers, or create an offline account for singleplayer and servers without authentication.","Увійдіть через Microsoft, щоб грати на ліцензійних серверах, або створіть автономний обліковий запис — для одиночної гри та серверів без перевірки.")}</p>
+      <div class="wbox ${a?"ok":"wn"}">${a?`<strong>${esc(a.name)}</strong> · ${esc(tr(ATYPE[a.type]))}`:tr("Аккаунт не выбран")}</div>
+      <div class="wbtns"><button class="btn" data-w="ms">${tr("Войти через Microsoft")}</button><button class="btn t" data-w="accs">${tr("Другие аккаунты…")}</button></div>
+      <div class="field" style="margin:16px 0 8px"><label for="wNick">${tr("Ник автономного аккаунта")}</label><input type="text" id="wNick" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Steve"></div>
+      <div class="wbtns" style="margin-top:0"><button class="btn t" data-w="off">${tr("Добавить автономную")}</button></div><p class="sub" id="wMsg" style="margin-top:6px"></p>`;
+  },
+  async()=>{
+    let r=null;try{r=await api.javaAssist(versions[0])}catch(e){}
+    const ok=r&&r.recommended;
+    return `<h2>Java</h2><p class="sub">${T3(`Minecraft работает на Java. Для новых версий нужна Java ${r?r.need:21}, для старых — другая. Помощник подберёт и при необходимости скачает нужную.`,`Minecraft runs on Java. New versions need Java ${r?r.need:21}, older ones need a different one. The assistant will pick and, if needed, download the right one.`,`Minecraft працює на Java. Для нових версій потрібна Java ${r?r.need:21}, для старих — інша. Помічник підбере й за потреби завантажить потрібну.`)}</p>
+      <div class="wbox ${ok?"ok":"wn"}">${ok?`✔ ${tr("Подходящая Java найдена")}<small>${esc(r.recommended)}</small>`:`⚠ ${tr("Подходящая Java не найдена")}`}</div>
+      <div class="wbtns"><button class="btn" data-w="java">${tr("Помощник по Java")}</button></div>`;
+  },
+  async()=>{
+    let si=null;try{si=await api.sysInfo()}catch(e){}
+    const total=si?si.totalMem:8589934592,rec=recommendRam(total),max=Math.max(2048,Math.floor(Math.min(total*0.75/1048576,16384)/256)*256),val=Math.min(max,W.ram||rec);
+    return `<h2>${tr("Память")}</h2><p class="sub">${T3(`На компьютере ${fmtMem(Math.round(total/1048576))} ОЗУ. Игре советуем ${fmtMem(rec)}: меньше — будут тормоза, больше — нет смысла и мешает системе.`,`This computer has ${fmtMem(Math.round(total/1048576))} of RAM. We suggest ${fmtMem(rec)} for the game: less causes lag, more doesn't help.`,`На комп’ютері ${fmtMem(Math.round(total/1048576))} ОЗП. Грі радимо ${fmtMem(rec)}: менше — гальмування, більше — немає сенсу.`)}</p>
+      <div class="row" style="margin:20px 0 6px"><span>${tr("Выделенная ОЗУ")}</span><strong id="wRamV">${fmtMem(val)}</strong></div>
+      <input type="range" id="wRam" min="1024" max="${max}" step="256" value="${val}" style="width:100%;accent-color:var(--primary)" aria-label="${esc(tr("Выделенная ОЗУ"))}">`;
+  },
+  async()=>`<h2>${tr("Сборка")}</h2><p class="sub">${T3("Сборка — это отдельная копия игры со своими модами, мирами и настройками. Первую можно создать сейчас.","A profile is a separate copy of the game with its own mods, worlds and settings. You can create the first one now.","Збірка — це окрема копія гри зі своїми модами, світами й налаштуваннями. Першу можна створити зараз.")}</p>
+      <div class="field"><label for="wName">${tr("Название")}</label><input type="text" id="wName" maxlength="60" value="${esc(W.name)}"></div>
+      <div class="field"><label for="wVer">${tr("Версия игры")}</label><select id="wVer">${versions.map(v=>`<option${v===W.ver?" selected":""}>${esc(v)}</option>`).join("")}</select></div>
+      <div class="field" style="margin:0"><label>${tr("Загрузчик")}</label><div class="seg" id="wLoader" role="group"></div></div>`,
+  async()=>{
+    const p=profiles.find(x=>x.id===W.pid)||profiles[cur];let r=null;
+    if(p){try{r=await api.javaAssist(p.v)}catch(e){}}
+    const a=actRec(),ok=r&&r.recommended;
+    return `<h2>${tr("Готово")}</h2>
+      <div class="wsum"><span>${tr("Аккаунт")}</span><span>${a?esc(a.name):"—"}</span><span>${tr("Сборка")}</span><span>${p?esc(p.n)+" · "+esc(p.v)+" · "+esc(p.l):"—"}</span><span>${tr("Память")}</span><span>${fmtMem(+$("#ram").value||0)}</span><span>Java</span><span>${ok?"✔ "+r.need:"⚠ "+T3("не найдена","not found","не знайдено")}</span></div>
+      ${ok?"":`<div class="wbox wn">${T3(`Для этой сборки нужна Java ${r?r.need:""}. Её можно скачать помощником.`,`This profile needs Java ${r?r.need:""}. The assistant can download it.`,`Для цієї збірки потрібна Java ${r?r.need:""}. Її можна завантажити помічником.`)}</div><div class="wbtns" style="margin-top:0"><button class="btn t" data-w="java2">${tr("Помощник по Java")}</button></div>`}
+      <div class="wbtns" style="margin-top:20px"><button class="btn" data-w="play">${tr("Играть")}</button><button class="btn t" data-w="close">${tr("Закрыть")}</button></div>`;
+  },
+];
+function wizCreate(){
+  const v=W.ver||versions[0];let p=profiles.find(x=>x.id===W.pid);
+  if(p){p.n=W.name;p.v=v;p.l=W.loader;p.lv=""}
+  else{W.pid="p"+Date.now().toString(36);p={id:W.pid,n:W.name,v,l:W.loader,lv:""};profiles.push(p)}
+  cur=profiles.indexOf(p);persist();renderProfiles();renderHome();
+}
+$("#wNext").onclick=async()=>{
+  const s=W.step;
+  if(s===0&&!actRec()){$("#wMsg").textContent=tr("Создайте или выберите аккаунт");return}
+  if(s===2){W.ram=+$("#wRam").value;$("#ram").value=String(W.ram);updMem();renderHome();persist()}
+  if(s===3){W.name=($("#wName").value||"").trim().slice(0,60)||T3("Моя сборка","My profile","Моя збірка");W.ver=$("#wVer").value;wizCreate()}
+  W.step=Math.min(4,s+1);if(W.step===4){WIZ_DONE=true;persist()}wizRender();
+};
+$("#wBack").onclick=()=>{if(W.step===3){W.name=($("#wName").value||"").trim()||W.name;W.ver=$("#wVer").value}W.step=Math.max(0,W.step-1);wizRender()};
+$("#wSkip").onclick=wizClose;
+$("#wBody").onclick=async e=>{
+  const b=e.target.closest("[data-w],[data-wl]");if(!b)return;
+  if(b.dataset.wl){W.loader=b.dataset.wl;renderWL();return}
+  const k=b.dataset.w;
+  if(k==="ms"){accOpen();msLogin()}
+  else if(k==="accs")accOpen();
+  else if(k==="off"){try{ACCS=await api.accAddOffline($("#wNick").value);await accLoad();persist();wizRender()}catch(er){$("#wMsg").textContent=tr(errText(er))}}
+  else if(k==="java")javaHelperOpen(versions[0]);
+  else if(k==="java2")javaHelperOpen((profiles.find(x=>x.id===W.pid)||profiles[cur]||{}).v,{scope:"p"});
+  else if(k==="close")wizClose();
+  else if(k==="play"){wizClose();show("home");setTimeout(()=>$("#play").click(),250)}
+};
+$("#wizOpen").onclick=()=>{show("home");wizOpen()};
+// когда закрывается окно аккаунтов или помощник Java, мастер обновляет шаг
+for(const id of ["#dlg","#jdlg"])new MutationObserver(()=>{if(wd.classList.contains("on")&&!$(id).classList.contains("on"))wizRender()}).observe($(id),{attributes:true,attributeFilter:["class"]});
+
 (async()=>{
   setLang("auto",true);splashMsg("Загрузка настроек…");
   const c=await api.getConfig();
   setLang(c.lang||"auto",true);
+  WIZ_DONE=c.wizardDone===true;DL_LIMIT=+c.dlLimit||0;
   if(c.profiles){profiles=c.profiles;cur=c.cur||0;
+    if(!c.defaultsCleaned){profiles=profiles.filter(p=>!untouchedDefault(p));cur=Math.max(0,Math.min(cur,profiles.length-1))}
     $("#ram").value=c.v>=2?c.ram:Math.round(c.ram*1024);$("#jvm").value=c.jvm}
   updMem();ensureIds();
   await accLoad();try{const a=await api.authState();if(a)setAcc(a)}catch(e){}
@@ -1448,6 +1759,8 @@ api.on("instprog",o=>{
   api.appVersion().then(v=>{$("#verTxt").textContent="Nexora Launcher · "+tr("Версия")+" "+v.version}).catch(()=>{});
   api.on("autolaunch",autoLaunch);
   api.launchPending().then(pid=>{if(pid)autoLaunch(pid)}).catch(()=>{});
+  qLimitOpts();qRender();
+  if(!WIZ_DONE&&!profiles.length)wizOpen();
 })();
 </script>
 </body>
