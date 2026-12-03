@@ -98,9 +98,10 @@ input[type=range]{width:100%;accent-color:var(--primary)}
 
 .snack{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translate(-50%,120px);background:#322F35;color:#F5EFF7;padding:14px 20px;border-radius:12px;transition:transform .25s;z-index:5}
 .snack.on{transform:translate(-50%,0)}
-.dlg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;place-items:center;z-index:4;padding:16px}
-.dlg.on{display:grid}
-.dlg .card{background:var(--sc-high);width:min(400px,100%);border-radius:28px;padding:24px}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:grid;place-items:center;z-index:4;padding:16px;visibility:hidden;opacity:0;pointer-events:none;transition:opacity .22s ease,visibility 0s linear .22s}
+.dlg.on{visibility:visible;opacity:1;pointer-events:auto;transition:opacity .22s ease,visibility 0s}
+.dlg .card{background:var(--sc-high);width:min(400px,100%);border-radius:28px;padding:24px;transform:translateY(16px) scale(.97);transition:transform .3s cubic-bezier(.2,0,0,1)}
+.dlg.on .card{transform:none}
 .dlg .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
 
 @media (max-width:720px){
@@ -136,7 +137,6 @@ div.prof{cursor:pointer}
 @keyframes vin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes rin{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
 .view.on{animation:vin .28s cubic-bezier(.2,0,0,1)}
-.dlg.on .card{animation:vin .2s ease}
 .anim .frow,.anim .shots img{animation:rin .25s ease both}
 .anim .frow:nth-child(2){animation-delay:0.03s}.anim .frow:nth-child(3){animation-delay:0.06s}.anim .frow:nth-child(4){animation-delay:0.09s}.anim .frow:nth-child(5){animation-delay:0.12s}.anim .frow:nth-child(6){animation-delay:0.15s}.anim .frow:nth-child(7){animation-delay:0.18s}.anim .frow:nth-child(8){animation-delay:0.21s}.anim .frow:nth-child(9){animation-delay:0.24s}.anim .frow:nth-child(10){animation-delay:0.27s}.anim .frow:nth-child(11){animation-delay:0.30s}.anim .frow:nth-child(12){animation-delay:0.33s}
 .bcard{animation:vin .25s ease both}
@@ -350,6 +350,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
 .wdots i{flex:1;height:4px;border-radius:2px;background:var(--outline-v)}
 .wdots i.on{background:var(--primary)}
 .wstep{min-height:250px;padding-top:8px}
+.wstep h2+p.sub{margin-bottom:14px}
 .wbox{padding:12px 14px;border-radius:14px;background:var(--sc);margin:12px 0;font-size:14px;overflow-wrap:anywhere}
 .wbox.ok{background:rgba(46,125,50,.12)}.wbox.wn{background:rgba(232,113,10,.14)}
 .wbox small{display:block;color:var(--on-variant);margin-top:2px}
@@ -357,6 +358,17 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
 .wsum{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0;font-size:15px}
 .wsum span:nth-child(odd){color:var(--on-variant)}
 .wacts{display:flex;justify-content:space-between;gap:8px;margin-top:12px}
+/* Плавные переключения */
+.seg button,.lgs button{transition:background-color .22s ease,color .22s ease,border-color .22s ease}
+.col{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .32s cubic-bezier(.2,0,0,1),opacity .25s ease}
+.col.open{grid-template-rows:1fr;opacity:1}
+.col>.coli{overflow:hidden;min-height:0}
+.cx{max-width:340px;overflow:hidden;white-space:nowrap;transition:max-width .32s cubic-bezier(.2,0,0,1),opacity .22s ease}
+.cx.hid{max-width:0!important;min-width:0!important;opacity:0;pointer-events:none}
+.bcard.in{animation:cin .42s cubic-bezier(.2,0,0,1) both;animation-delay:calc(var(--i,0)*35ms)}
+@keyframes cin{from{opacity:0;transform:translateY(14px) scale(.98)}}
+.bsent{height:1px}
+@media (prefers-reduced-motion:reduce){.dlg,.dlg .card,.col,.cx,.bcard.in,.seg button,.lgs button{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -416,19 +428,19 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
   <section class="view" id="v-browse">
     <div class="card" style="margin-bottom:16px">
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
-        <div class="field" id="bTargetW" style="margin:0;min-width:200px"><label>Устанавливать в сборку</label><select id="bTarget"></select></div>
+        <div class="field cx" id="bTargetW" style="margin:0;min-width:200px"><label>Устанавливать в сборку</label><select id="bTarget"></select></div>
         <div class="seg" id="bKind"><button data-k="mods" aria-pressed="true">Моды</button><button data-k="resourcepacks" aria-pressed="false">Ресурсы</button><button data-k="shaderpacks" aria-pressed="false">Шейдеры</button><button data-k="modpacks" aria-pressed="false">Модпаки</button></div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
         <div class="field" style="margin:0;flex:1;min-width:200px"><input type="text" id="bq" placeholder="Поиск" aria-label="Поиск"></div>
         <div class="field" style="margin:0"><select id="bSort" aria-label="Сортировка"><option value="downloads">Популярные</option><option value="relevance">По релевантности</option><option value="newest">Новые</option><option value="updated">Обновлённые</option></select></div>
-        <label id="bCompatW" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bCompat" checked style="accent-color:var(--primary)"><span>Только для моей сборки</span></label>
+        <label id="bCompatW" class="cx" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bCompat" checked style="accent-color:var(--primary)"><span>Только для моей сборки</span></label>
       </div>
       <div class="lgs" id="bCats" style="margin-top:12px"></div>
     </div>
     <p class="sub" id="bStat"></p>
     <div class="bgrid" id="bRes"></div>
-    <div style="text-align:center;margin:16px"><button class="btn t" id="bMore" style="display:none">Показать ещё</button></div>
+    <div class="bsent" id="bMore" aria-hidden="true" style="display:none"></div>
   </section>
   <section class="view" id="v-skins">
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:0">
@@ -903,7 +915,7 @@ function renderEdit(){
   renderTabsBar();renderTab();loadCounts();
   api.mrIdentify(p.id,"mods",p.v,p.l).then(m=>{if(profiles[cur]===p){UPDN=m.filter(x=>x.update).length;renderTabsBar()}}).catch(()=>{});
 }
-$("#tabs").onclick=e=>{const b=e.target.closest("button");if(b){editTab=b.dataset.k;renderTabsBar();renderTab()}};
+$("#tabs").onclick=e=>{const b=e.target.closest("button");if(b){editTab=b.dataset.k;renderTabsBar();renderTab();fx($("#tabBody"))}};
 function fillForm(){if(curView==="edit")renderEdit()}
 function setP(patch){if(("v"in patch||"l"in patch)&&!("lv"in patch))patch.lv="";Object.assign(profiles[cur],patch);persist();renderProfiles();renderHome();$("#editName").textContent=profiles[cur].n}
 const fmtSize=n=>n==null?"":n>1048576?(n/1048576).toFixed(1)+" "+tr("МБ"):Math.ceil(n/1024)+" "+tr("КБ");
@@ -911,7 +923,7 @@ async function renderTab(){
   const p=profiles[cur],body=$("#tabBody"),k=editTab,empty=`<p class="sub">${tr("Здесь пока пусто")}</p>`;
   if(k==="ver"){
     const vs=versions.includes(p.v)?versions:[p.v,...versions];
-    body.innerHTML=`<div class="field"><label>${tr("Название")}</label><input type="text" id="pn" value="${esc(p.n)}"></div><div class="field"><label>${tr("Версия Minecraft")}</label><select id="pv">${vs.map(v=>`<option${v===p.v?" selected":""}>${v}</option>`).join("")}</select></div><div class="field"><label>${tr("Загрузчик")}</label><div class="lgs" id="loader" role="group"></div></div><div class="field"><label>${tr("Версия загрузчика")}</label><select id="plv"></select></div>
+    body.innerHTML=`<div class="field"><label>${tr("Название")}</label><input type="text" id="pn" value="${esc(p.n)}"></div><div class="field"><label>${tr("Версия Minecraft")}</label><select id="pv">${vs.map(v=>`<option${v===p.v?" selected":""}>${v}</option>`).join("")}</select></div><div class="field"><label>${tr("Загрузчик")}</label><div class="lgs" id="loader" role="group"></div></div><div class="col${p.l!=="Vanilla"?" open":""}" id="plvW"><div class="coli"><div class="field"><label>${tr("Версия загрузчика")}</label><select id="plv"></select></div></div></div>
 <div class="field"><label>${tr("Цвет")}</label><div class="lgs">${COLORS.map(c=>`<button class="sw" data-act="col" data-v="${c}" style="background:${c}" aria-pressed="${c===p.col}" aria-label="${c}"></button>`).join("")}<button data-act="col" data-v="">${tr("Сбросить")}</button></div></div>
 <div class="field"><label>${tr("Картинка сборки")}</label><div class="lgs">${p.img?`<span class="pic" style="width:44px;height:44px;border-radius:12px"><img src="${esc(p.img)}" alt=""></span>`:""}<button data-act="img">${tr("Выбрать картинку…")}</button>${p.img?`<button data-act="imgreset">${tr("Сбросить")}</button>`:""}</div></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">${tr("Экспорт сборки")}</button><button class="btn" data-act="mrexport">${tr("Экспорт в .mrpack")}</button><button class="btn t" data-act="dup">${tr("Дублировать")}</button><button class="btn t" data-act="shortcut">${tr("Ярлык на рабочем столе")}</button></div>`;
@@ -1013,7 +1025,7 @@ addEventListener("drop",async e=>{e.preventDefault();dc=0;$("#dropHint").classLi
   try{const n=await api.instCopy(profiles[cur].id,editTab,[...e.dataTransfer.files].map(f=>api.pathOf(f)));snack(tr("Добавлено файлов: ")+n);loadList()}catch(er){snack(errText(er))}});
 async function loadLV(){
   const p=profiles[cur],sel=$("#plv");if(!sel)return;
-  sel.parentElement.style.display=p.l==="Vanilla"?"none":"";if(p.l==="Vanilla")return;
+  $("#plvW").classList.toggle("open",p.l!=="Vanilla");if(p.l==="Vanilla")return;
   let L=[];try{L=await api.loaderVersions(p.l,p.v)}catch(e){}
   if(!$("#plv"))return;
   sel.innerHTML=`<option value="">${tr("Автоматически (рекомендуется)")}</option>`+L.map(v=>`<option>${v}</option>`).join("");sel.value=p.lv||"";
@@ -1311,22 +1323,46 @@ function browseShow(){
 }
 async function loadCats(){
   let L=[];try{L=await api.mrCategories(B.kind)}catch(e){}
-  $("#bCats").innerHTML=L.map(c=>`<button data-c="${esc(c)}" aria-pressed="${B.cats.has(c)}">${esc(c.replace(/-/g," "))}</button>`).join("");
+  morph($("#bCats"),()=>{$("#bCats").innerHTML=L.map(c=>`<button data-c="${esc(c)}" aria-pressed="${B.cats.has(c)}">${esc(c.replace(/-/g," "))}</button>`).join("")});
 }
 const bBtn=id=>B.inst.has(id)?`<button class="btn t" disabled>✓ ${tr("Установлено")}</button>`:`<button class="btn" data-i="${esc(id)}">${tr(B.kind==="modpacks"?"Установить сборку":"Установить")}</button>`;
-const bCard=h=>`<div class="bcard" data-id="${esc(h.id)}"><div class="top">${h.icon?`<img src="${esc(h.icon)}" alt="" loading="lazy">`:`<div class="ph">${esc(h.title[0])}</div>`}<div style="min-width:0"><strong>${esc(h.title)}</strong><div class="sub" style="font-size:13px">${esc(h.author)}</div></div></div><div class="d">${esc(h.desc)}</div><div class="m"><span>⬇ ${fmtNum(h.dl)}</span><span class="bb">${bBtn(h.id)}</span></div></div>`;
+const bCard=(h,i=0)=>`<div class="bcard in" style="--i:${i%12}" data-id="${esc(h.id)}"><div class="top">${h.icon?`<img src="${esc(h.icon)}" alt="" loading="lazy">`:`<div class="ph">${esc(h.title[0])}</div>`}<div style="min-width:0"><strong>${esc(h.title)}</strong><div class="sub" style="font-size:13px">${esc(h.author)}</div></div></div><div class="d">${esc(h.desc)}</div><div class="m"><span>⬇ ${fmtNum(h.dl)}</span><span class="bb">${bBtn(h.id)}</span></div></div>`;
 const skCards=n=>Array.from({length:n},()=>`<div class="bcard skc" aria-hidden="true"><div class="top"><div class="sk" style="width:48px;height:48px;flex:none;border-radius:12px"></div><div style="flex:1;min-width:0"><div class="sk" style="height:14px;width:70%;margin-bottom:8px"></div><div class="sk" style="height:11px;width:40%"></div></div></div><div class="d"><div class="sk" style="height:11px;margin:6px 0"></div><div class="sk" style="height:11px;width:80%"></div></div><div class="m"><div class="sk" style="height:32px;width:100px;border-radius:16px"></div></div></div>`).join("");
 async function bSearch(reset){
-  const p=bProf();if(!p&&B.kind!=="modpacks")return;const t=++B.t;
-  if(reset){B.offset=0;$("#bRes").innerHTML=skCards(8);$("#bMore").style.display="none"}
+  const p=bProf();if(!p&&B.kind!=="modpacks")return;const t=++B.t,res=$("#bRes");
+  if(reset){B.offset=0;B.total=0;B.retryAt=0;B.fails=0;morph(res,()=>{res.innerHTML=skCards(8)});$("#bMore").style.display="none"}
+  else if(!res.querySelector(".skc.more"))res.insertAdjacentHTML("beforeend",skCards(3).replace(/class="bcard skc"/g,'class="bcard skc more"'));
+  B.loading=true;
   try{
     const r=await api.mrSearch({kind:B.kind,q:$("#bq").value,mc:p?.v,loader:p?.l,sort:$("#bSort").value,cats:[...B.cats],offset:B.offset,compat:B.kind!=="modpacks"&&$("#bCompat").checked});
     if(t!==B.t)return;
     const html=r.hits.map(bCard).join("");
-    if(reset)$("#bRes").innerHTML=html||`<p class="sub">${tr("Ничего не найдено")}</p>`;else $("#bRes").insertAdjacentHTML("beforeend",html);
-    B.offset+=r.hits.length;B.total=r.total;$("#bMore").style.display=B.offset<r.total?"":"none";
-  }catch(e){if(t===B.t)$("#bRes").innerHTML=`<p class="sub">${esc(tr(errText(e)))}</p>`}
+    morph(res,()=>{
+      if(reset)res.innerHTML=html||`<p class="sub">${tr("Ничего не найдено")}</p>`;
+      else{$$("#bRes .skc.more").forEach(e=>e.remove());res.insertAdjacentHTML("beforeend",html)}
+    });
+    B.offset+=r.hits.length;B.total=r.total;B.fails=0;$("#bMore").style.display=B.offset<r.total&&r.hits.length?"":"none";
+  }catch(e){
+    if(t===B.t){
+      if(reset)res.innerHTML=`<p class="sub">${esc(tr(errText(e)))}</p>`;
+      else{
+        $$("#bRes .skc.more").forEach(x=>x.remove());snack(tr(errText(e)));
+        // повторяем сами: через 4 с, затем реже (до 30 с); пока низ списка не у экрана, повтор не нужен
+        const d=Math.min(30000,4000*2**(B.fails||0));B.fails=(B.fails||0)+1;B.retryAt=Date.now()+d;setTimeout(bCheck,d+60);
+      }
+    }
+  }finally{if(t===B.t){B.loading=false;bCheck()}}
 }
+// Подгрузка при прокрутке: когда низ списка близко к экрану, догружаем следующую порцию
+function bMoreIf(){
+  if(curView!=="browse"||B.loading||!B.total||B.offset>=B.total||(B.retryAt&&Date.now()<B.retryAt))return;
+  // пока высота списка анимируется, положение «низа» ещё не настоящее — подождём конца анимации и проверим снова
+  const an=$("#bRes").getAnimations().filter(a=>a.playState==="running");
+  if(an.length){Promise.all(an.map(a=>a.finished)).then(bCheck,bCheck);return}
+  bSearch(false);
+}
+function bCheck(){requestAnimationFrame(()=>{const s=$("#bMore");if(s.offsetParent&&s.getBoundingClientRect().top<innerHeight+700)bMoreIf()})}
+new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))bMoreIf()},{rootMargin:"0px 0px 700px 0px"}).observe($("#bMore"));
 async function bInstalled(){
   const p=bProf();B.inst=new Set();if(!p||B.kind==="modpacks")return;
   try{B.inst=new Set((await api.mrIdentify(p.id,B.kind,p.v,p.l)).filter(x=>x.project).map(x=>x.project))}catch(e){}
@@ -1376,7 +1412,7 @@ async function bInstall(id,versionId,btn){
     $$("#bRes .bcard:not(.skc)").forEach(c=>{if(c.dataset.id===id)c.querySelector(".bb").innerHTML=bBtn(id)});bInstalled();return true;
   }catch(e){snack(errText(e));if(btn)btn.disabled=false;return false}
 }
-const bKindUi=()=>{const m=B.kind==="modpacks";$("#bTargetW").style.display=m?"none":"";$("#bCompatW").style.display=m?"none":""};
+const bKindUi=()=>{const m=B.kind==="modpacks";$("#bTargetW").classList.toggle("hid",m);$("#bCompatW").classList.toggle("hid",m)};
 async function bModpack(id,versionId,btn){
   if(btn)btn.disabled=true;const pid="p"+Date.now().toString(36);
   try{
@@ -1402,7 +1438,6 @@ $("#bSort").onchange=$("#bCompat").onchange=()=>bSearch(true);
 $("#bTarget").onchange=()=>{bSearch(true);bInstalled()};
 $("#bKind").onclick=e=>{const b=e.target.closest("button");if(!b)return;B.kind=b.dataset.k;B.cats.clear();bKindUi();$$("#bKind button").forEach(x=>x.setAttribute("aria-pressed",x===b));loadCats();bSearch(true);bInstalled()};
 $("#bCats").onclick=e=>{const b=e.target.closest("button");if(!b)return;const c=b.dataset.c;B.cats.has(c)?B.cats.delete(c):B.cats.add(c);b.setAttribute("aria-pressed",B.cats.has(c));bSearch(true)};
-$("#bMore").onclick=()=>bSearch(false);
 $("#bRes").onclick=e=>{
   const card=e.target.closest(".bcard");if(!card)return;const id=card.dataset.id,btn=e.target.closest("button[data-i]");
   if(btn)bInstall(id,undefined,btn);else if(!e.target.closest("button"))openProject(id);
@@ -1552,6 +1587,19 @@ api.on("instprog",o=>{
   $("#ipP").textContent=!known?"":bytes?fmtSize(Math.max(0,o.done))+" / "+fmtSize(o.total)+" · "+pc+"%":o.done+" / "+o.total;
 });
 
+/* ---- Плавность: появление блоков и смена высоты ---- */
+const REDUCE=matchMedia("(prefers-reduced-motion:reduce)").matches;
+function fx(el,o={}){if(!el||REDUCE||!el.animate)return;el.animate([{opacity:0,transform:`translateY(${o.y??8}px)`},{opacity:1,transform:"none"}],{duration:o.d||230,easing:"cubic-bezier(.2,0,0,1)"})}
+// fn меняет содержимое el; высота при этом плавно доезжает от старой к новой
+function morph(el,fn){
+  if(!el||REDUCE||!el.animate){fn();return}
+  const h0=el.offsetHeight;fn();const h1=el.offsetHeight;
+  if(!h0||Math.abs(h1-h0)<4)return;
+  el.style.overflow="hidden";
+  const a=el.animate([{height:h0+"px"},{height:h1+"px"}],{duration:300,easing:"cubic-bezier(.2,0,0,1)"});
+  const done=()=>{el.style.overflow=""};a.onfinish=done;a.oncancel=done;
+}
+
 /* ---- Загрузки: очередь, пауза, лимит скорости, повтор ---- */
 let QS={paused:false,limit:0,speed:0,active:0,tasks:[]},DL_LIMIT=0,WIZ_DONE=false;
 const T3=(ru,en,uk)=>LANG==="en"?en:LANG==="uk"?uk:ru;
@@ -1660,7 +1708,18 @@ async function wizRender(){
   const html=await WV[s]();if(my!==W.token)return;
   $("#wBody").innerHTML=html;
   if(s===2){$("#wRam").oninput=()=>{$("#wRamV").textContent=fmtMem(+$("#wRam").value)}}
-  if(s===3){renderWL()}
+  fx($("#wBody"),{y:10});
+  if(s===3){renderWL();wizLV()}
+}
+async function wizLV(){
+  const w=$("#wLvW");if(!w)return;
+  const on=W.loader!=="Vanilla";w.classList.toggle("open",on);
+  if(!on){W.lv="";return}
+  const my=W.lvT=(W.lvT||0)+1;let L=[];
+  try{L=(await api.loaderVersions(W.loader,W.ver||versions[0]))||[]}catch(e){}
+  const sel=$("#wLv");if(my!==W.lvT||!sel)return;
+  sel.innerHTML=`<option value="">${tr("Автоматически (рекомендуется)")}</option>`+L.map(v=>`<option>${esc(v)}</option>`).join("");
+  sel.value=L.includes(W.lv)?W.lv:"";W.lv=sel.value;
 }
 function renderWL(){$("#wLoader").innerHTML=WLOADERS.map(l=>`<button data-wl="${l}" aria-pressed="${l===W.loader}">${icon(l)}${l}</button>`).join("")}
 const WV=[
@@ -1689,7 +1748,8 @@ const WV=[
   async()=>`<h2>${tr("Сборка")}</h2><p class="sub">${T3("Сборка — это отдельная копия игры со своими модами, мирами и настройками. Первую можно создать сейчас.","A profile is a separate copy of the game with its own mods, worlds and settings. You can create the first one now.","Збірка — це окрема копія гри зі своїми модами, світами й налаштуваннями. Першу можна створити зараз.")}</p>
       <div class="field"><label for="wName">${tr("Название")}</label><input type="text" id="wName" maxlength="60" value="${esc(W.name)}"></div>
       <div class="field"><label for="wVer">${tr("Версия игры")}</label><select id="wVer">${versions.map(v=>`<option${v===W.ver?" selected":""}>${esc(v)}</option>`).join("")}</select></div>
-      <div class="field" style="margin:0"><label>${tr("Загрузчик")}</label><div class="seg" id="wLoader" role="group"></div></div>`,
+      <div class="field" style="margin:0"><label>${tr("Загрузчик")}</label><div class="lgs" id="wLoader" role="group"></div></div>
+      <div class="col" id="wLvW"><div class="coli"><div class="field" style="margin:14px 0 0"><label for="wLv">${tr("Версия загрузчика")}</label><select id="wLv"></select></div></div></div>`,
   async()=>{
     const p=profiles.find(x=>x.id===W.pid)||profiles[cur];let r=null;
     if(p){try{r=await api.javaAssist(p.v)}catch(e){}}
@@ -1702,22 +1762,23 @@ const WV=[
 ];
 function wizCreate(){
   const v=W.ver||versions[0];let p=profiles.find(x=>x.id===W.pid);
-  if(p){p.n=W.name;p.v=v;p.l=W.loader;p.lv=""}
-  else{W.pid="p"+Date.now().toString(36);p={id:W.pid,n:W.name,v,l:W.loader,lv:""};profiles.push(p)}
+  if(p){p.n=W.name;p.v=v;p.l=W.loader;p.lv=W.lv||""}
+  else{W.pid="p"+Date.now().toString(36);p={id:W.pid,n:W.name,v,l:W.loader,lv:W.lv||""};profiles.push(p)}
   cur=profiles.indexOf(p);persist();renderProfiles();renderHome();
 }
 $("#wNext").onclick=async()=>{
   const s=W.step;
   if(s===0&&!actRec()){$("#wMsg").textContent=tr("Создайте или выберите аккаунт");return}
   if(s===2){W.ram=+$("#wRam").value;$("#ram").value=String(W.ram);updMem();renderHome();persist()}
-  if(s===3){W.name=($("#wName").value||"").trim().slice(0,60)||T3("Моя сборка","My profile","Моя збірка");W.ver=$("#wVer").value;wizCreate()}
+  if(s===3){W.name=($("#wName").value||"").trim().slice(0,60)||T3("Моя сборка","My profile","Моя збірка");W.ver=$("#wVer").value;W.lv=$("#wLv")?$("#wLv").value:W.lv;wizCreate()}
   W.step=Math.min(4,s+1);if(W.step===4){WIZ_DONE=true;persist()}wizRender();
 };
 $("#wBack").onclick=()=>{if(W.step===3){W.name=($("#wName").value||"").trim()||W.name;W.ver=$("#wVer").value}W.step=Math.max(0,W.step-1);wizRender()};
 $("#wSkip").onclick=wizClose;
+$("#wBody").onchange=e=>{if(e.target.id==="wVer"){W.ver=e.target.value;wizLV()}else if(e.target.id==="wLv")W.lv=e.target.value};
 $("#wBody").onclick=async e=>{
   const b=e.target.closest("[data-w],[data-wl]");if(!b)return;
-  if(b.dataset.wl){W.loader=b.dataset.wl;renderWL();return}
+  if(b.dataset.wl){W.loader=b.dataset.wl;W.lv="";renderWL();wizLV();return}
   const k=b.dataset.w;
   if(k==="ms"){accOpen();msLogin()}
   else if(k==="accs")accOpen();
