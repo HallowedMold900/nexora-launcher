@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('api', {
   versions: inv('versions'), launch: inv('launch'), java: inv('java:list'), javaAdd: inv('java:add'), icons: inv('icons'),
   instList: inv('inst:list'), instAdd: inv('inst:add'), instRm: inv('inst:rm'), instToggle: inv('inst:toggle'), instOpen: inv('inst:open'), instDelete: inv('inst:delete'),
   authState: inv('auth:state'), authLogin: inv('auth:login'), authCancel: inv('auth:cancel'),
-  javaAssist: inv('java:assist'), javaDownload: inv('java:download'), sysInfo: inv('sys:info'),
+  uiZoom: inv('ui:zoom'), javaAssist: inv('java:assist'), javaDownload: inv('java:download'), sysInfo: inv('sys:info'),
   dlState: inv('dl:state'), dlPause: inv('dl:pause'), dlResume: inv('dl:resume'), dlLimit: inv('dl:limit'), dlRetry: inv('dl:retry'), dlClear: inv('dl:clear'),
   accList: inv('acc:list'), accSelect: inv('acc:select'), accRemove: inv('acc:remove'), accMove: inv('acc:move'), accAddOffline: inv('acc:addOffline'), accRefresh: inv('acc:refresh'),
   skinPick: inv('skin:pick'), skinApply: inv('skin:apply'), stop: inv('game:stop'), loaderVersions: inv('loader:versions'),

@@ -1,3 +1,4 @@
 node_modules/
 dist/
 .main.test.js
+.main.launch.js

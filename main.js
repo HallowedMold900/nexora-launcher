@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, clipboard, nativeImage, nativeTheme, Tray, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, clipboard, nativeImage, nativeTheme, Tray, Menu, session, Notification } = require('electron');
 const zlib = require('zlib');
 const http = require('http');
 // Сеть через Chromium (системный прокси, сертификаты ОС, антивирусы с проверкой HTTPS) вместо Node-fetch; понятные сетевые ошибки
@@ -25,32 +25,52 @@ let win;
 const UA = () => 'NexoraLauncher/' + app.getVersion();
 const { AsyncLocalStorage } = require('async_hooks');
 const { DownloadManager } = require('./download-manager');
+const { splitArgs } = require('./jvm-args');
 const taskCtx = new AsyncLocalStorage(); // задача, в рамках которой идёт скачивание (для сообщений о повторных попытках)
 const dm = new DownloadManager({ emit: s => win?.webContents.send('dlq', s) });
 const getJson = async u => { const r = await fetchRetry(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); };
-// onBytes(n) — сколько байт только что получено (для полосы прогресса); при повторе попытки уже учтённое вычитается.
+// onBytes(n) — сколько байт только что получено (при откате — отрицательное число).
 // Все куски проходят через dm.chunk: пауза и общий лимит скорости действуют на любую загрузку лаунчера.
-async function download(url, dest, onBytes) {
-  for (let i = 0; ; i++) {
-    let got = 0; const cb = onBytes && (n => { got += n; onBytes(n); });
-    try { return await download1(url, dest, cb); }
+// Оборванный файл (.part) продолжается заголовком Range, а не качается заново; обрыв во время паузы не считается неудачной попыткой;
+// одновременные запросы одного и того же файла объединяются в один (иначе два потока писали бы в один .part).
+const inflight = new Map(), resumable = new Map(); // файл → Promise;  .part → адрес, с которого он качается
+function download(url, dest, onBytes) {
+  const key = path.resolve(dest);
+  if (inflight.has(key)) return inflight.get(key);
+  const p = downloadRetry(url, dest, onBytes).finally(() => inflight.delete(key));
+  inflight.set(key, p); return p;
+}
+async function downloadRetry(url, dest, onBytes) {
+  const state = { counted: 0 }, cb = onBytes && (n => { state.counted += n; onBytes(n); });
+  let fails = 0, free = 0;
+  for (;;) {
+    const epoch = dm.pauseEpoch;
+    try { return await download1(url, dest, cb, state); }
     catch (e) {
-      if (onBytes && got) onBytes(-got);
-      if (i >= 2) throw e;
-      taskCtx.getStore()?.retrying(path.basename(dest), i + 2, 3, e.message);
-      await sleep(700 * (i + 1));
+      if (dm.pauseEpoch !== epoch && free++ < 10) continue; // оборвалось во время паузы: download1 подождёт «Продолжить» и продолжит с места обрыва
+      if (++fails >= 3) { if (cb && state.counted) cb(-state.counted); throw e; } // .part остаётся: повтор позже продолжит с него
+      taskCtx.getStore()?.retrying(path.basename(dest), fails + 1, 3, e.message);
+      await sleep(700 * fails);
     }
   }
 }
-async function download1(url, dest, onBytes) {
+async function download1(url, dest, onBytes, state) {
   if (fs.existsSync(dest)) return;
   if (!url) throw new Error('Нет файла: ' + dest);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const part = dest + '.part', pkey = path.resolve(part);
   await dm.gate();
-  const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${url}`);
-  const part = dest + '.part';
+  taskCtx.getStore()?.activate?.(); // сеть действительно понадобилась — только теперь задача появляется в окне «Загрузки»
+  let start = 0; if (resumable.get(pkey) === url) { try { start = fs.statSync(part).size; } catch {} }
+  let r = await fetch(url, start > 0 ? { headers: { Range: `bytes=${start}-` } } : undefined);
+  if (start > 0 && r.status === 416) { fs.rmSync(part, { force: true }); start = 0; r = await fetch(url); } // сервер не принял диапазон — качаем с начала
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  const append = start > 0 && r.status === 206;
+  if (!append) start = 0; // сервер проигнорировал Range и отдаёт файл целиком
+  if (onBytes && state && state.counted !== start) onBytes(start - state.counted); // выравниваем счётчик прогресса с тем, что реально лежит на диске
+  resumable.set(pkey, url);
   if (r.body) {
-    const ws = fs.createWriteStream(part), rd = r.body.getReader(); let werr = null;
+    const ws = fs.createWriteStream(part, { flags: append ? 'a' : 'w' }), rd = r.body.getReader(); let werr = null;
     ws.on('error', e => { werr = e; });
     try {
       for (;;) {
@@ -62,12 +82,16 @@ async function download1(url, dest, onBytes) {
         onBytes?.(value.length);
       }
       await new Promise((res, rej) => ws.end(e => (e || werr) ? rej(e || werr) : res()));
-    } catch (e) { try { rd.cancel(); } catch {} ws.destroy(); fs.rmSync(part, { force: true }); throw e; }
+    } catch (e) {
+      try { rd.cancel(); } catch {}
+      if (!ws.destroyed) await new Promise(res => ws.end(() => res())); // дописываем уже полученное: файл .part остаётся для докачки
+      throw e;
+    }
   } else {
     const buf = Buffer.from(await r.arrayBuffer()); await dm.chunk(buf.length);
     fs.writeFileSync(part, buf); onBytes?.(buf.length);
   }
-  fs.renameSync(part, dest);
+  resumable.delete(pkey); fs.renameSync(part, dest);
 }
 async function pool(items, n, fn) {
   let i = 0;
@@ -149,7 +173,8 @@ function merge(p, c) {
   const m = new Map(); [...p.libraries, ...(c.libraries || [])].forEach(l => m.set(libKey(l), l));
   return {
     ...p, ...c, libraries: [...m.values()], assetIndex: p.assetIndex, downloads: p.downloads, javaVersion: p.javaVersion,
-    arguments: { jvm: [...(p.arguments.jvm || []), ...(c.arguments?.jvm || [])], game: [...(p.arguments.game || []), ...(c.arguments?.game || [])] }
+    ...(p.arguments || c.arguments ? { arguments: { jvm: [...(p.arguments?.jvm || []), ...(c.arguments?.jvm || [])], game: [...(p.arguments?.game || []), ...(c.arguments?.game || [])] } } : {}),
+    ...(p.minecraftArguments || c.minecraftArguments ? { minecraftArguments: c.minecraftArguments || p.minecraftArguments } : {})
   };
 }
 async function installForge(L, id, java, log, lver) {
@@ -180,34 +205,85 @@ async function installForge(L, id, java, log, lver) {
   return JSON.parse(fs.readFileSync(jf, 'utf8'));
 }
 
-/* ---------- Трей: при запуске игры окно лаунчера прячется, значок остаётся в области уведомлений ---------- */
-let tray = null, hiddenToTray = false;
+/* ---------- Трей ----------
+ * 1) «Прятать лаунчер при запуске игры» (настройка): окно уходит в трей при старте игры и (настройка) возвращается, когда игра закрылась.
+ * 2) Закрыли окно, пока идёт игра: лаунчер не выходит, а уходит в трей; игра продолжает работать. Когда игра завершится, лаунчер сам выходит
+ *    (настройка «trayQuit», по умолчанию вкл.). «Выход» в меню трея закрывает лаунчер, игра при этом остаётся запущенной. */
+let tray = null, hiddenToTray = false, trayReason = null, quitting = false, notified = false;
 const trayText = () => {
   const l = readCfg().lang, loc = !l || l === 'auto' ? app.getLocale() : l;
-  return loc.startsWith('ru') ? { open: 'Открыть лаунчер', quit: 'Выход' } : loc.startsWith('uk') ? { open: 'Відкрити лаунчер', quit: 'Вихід' } : { open: 'Open launcher', quit: 'Quit' };
+  return loc.startsWith('ru') ? { open: 'Открыть лаунчер', quit: 'Выход', quitKeep: 'Выход (игра продолжит работать)', hidden: 'Лаунчер свёрнут в трей. Игра продолжает работать.' }
+    : loc.startsWith('uk') ? { open: 'Відкрити лаунчер', quit: 'Вихід', quitKeep: 'Вихід (гра продовжить працювати)', hidden: 'Лаунчер згорнуто в трей. Гра продовжує працювати.' }
+    : { open: 'Open launcher', quit: 'Quit', quitKeep: 'Quit (the game keeps running)', hidden: 'Launcher minimized to the tray. The game keeps running.' };
 };
+const trayMenu = () => { const t = trayText(); return Menu.buildFromTemplate([{ label: t.open, click: showFromTray }, { type: 'separator' }, { label: running.size ? t.quitKeep : t.quit, click: () => app.quit() }]); };
 function showFromTray() {
   if (!win || win.isDestroyed()) return;
-  hiddenToTray = false; win.setSkipTaskbar(false); if (win.isMinimized()) win.restore(); win.show(); win.focus();
+  hiddenToTray = false; trayReason = null; win.setSkipTaskbar(false); if (win.isMinimized()) win.restore(); win.show(); win.focus();
   if (tray) { tray.destroy(); tray = null; }
 }
-function hideToTray() {
+function hideToTray(reason = 'launch') {
   if (!win || win.isDestroyed() || hiddenToTray) return;
   if (!tray) {
-    const img = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 16, height: 16 }), t = trayText();
+    const img = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 16, height: 16 });
     tray = new Tray(img); tray.setToolTip('Nexora Launcher');
-    tray.on('click', showFromTray); tray.on('double-click', showFromTray);
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: t.open, click: showFromTray }, { type: 'separator' }, { label: t.quit, click: () => app.quit() }]));
+    tray.on('click', showFromTray); tray.on('double-click', showFromTray); tray.setContextMenu(trayMenu());
   }
-  win.hide(); win.setSkipTaskbar(true); hiddenToTray = true;
+  win.hide(); win.setSkipTaskbar(true); hiddenToTray = true; trayReason = reason;
 }
-// Игра запустилась / закрылась: прячем и (если включено) возвращаем окно
-const gameStarted = () => { if (readCfg().trayOnLaunch === true) hideToTray(); };
-const gameStopped = () => { if (hiddenToTray && running.size === 0 && readCfg().trayRestore !== false) showFromTray(); };
+function notifyHidden() {
+  if (notified) return; notified = true;
+  try { if (Notification && (!Notification.isSupported || Notification.isSupported())) new Notification({ title: 'Nexora Launcher', body: trayText().hidden }).show(); } catch {}
+}
+// Закрытие окна: пока идёт игра (или она запускается), лаунчер не выходит, а уходит в трей
+function onWindowClose(e) {
+  if (quitting || running.size === 0) return;
+  e.preventDefault(); hideToTray('close'); notifyHidden();
+}
+// Игра запустилась / закрылась
+const gameStarted = () => { if (readCfg().trayOnLaunch === true) hideToTray('launch'); };
+const gameStopped = () => {
+  if (!hiddenToTray || running.size > 0) return;
+  if (trayReason === 'close') { // пользователь закрыл лаунчер во время игры: выходим, когда игра завершилась (с паузой, чтобы окно успело сохранить время игры)
+    if (readCfg().trayQuit !== false) setTimeout(() => { if (hiddenToTray && running.size === 0) app.quit(); }, 1500);
+    return;
+  }
+  if (readCfg().trayRestore !== false) showFromTray();
+};
 
 /* ---------- Запуск ---------- */
 const running = new Map(); // pid сборки -> процесс игры
-const sendRunning = () => win?.webContents.send('running', [...running.keys()]);
+const sendRunning = () => { win?.webContents.send('running', [...running.keys()]); if (tray) { try { tray.setContextMenu(trayMenu()); } catch {} } };
+/* ---------- Запущенные игры переживают лаунчер: список процессов хранится в running.json и подхватывается при следующем запуске ---------- */
+const RUNF = path.join(ROOT, 'running.json');
+const saveRunning = () => { try { fs.mkdirSync(ROOT, { recursive: true }); fs.writeFileSync(RUNF, JSON.stringify([...running].filter(([, p]) => p && p.pid).map(([id, p]) => ({ id, pid: p.pid, since: started.get(id) || 0 })))); } catch {} };
+const isAlive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+async function isJavaPid(pid) { // защита от повторного использования номера процесса
+  try {
+    if (process.platform === 'linux') return /java/i.test(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').slice(0, 2).join(' ')); // java или скрипт-обёртка
+    if (process.platform === 'win32') return /^"?javaw?\.exe/i.test((await run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'])).out.trim().split('\n').pop() || '');
+    return /java/i.test((await run('ps', ['-p', String(pid), '-o', 'comm='])).out);
+  } catch { return false; }
+}
+function gameEnded(id, code) {
+  const h = running.get(id); if (h && h.iv) clearInterval(h.iv);
+  running.delete(id); started.delete(id); saveRunning(); stopStats(); sendRunning();
+  win?.webContents.send('log', 'Игра закрыта, код {0}|' + code); gameStopped();
+}
+function adopt(id, pid, since) {
+  const h = { pid, adopted: true, kill() { try { process.kill(pid); } catch {} } };
+  h.iv = setInterval(() => { if (!isAlive(pid)) gameEnded(id, '—'); }, 2000);
+  running.set(id, h); started.set(id, since || Date.now());
+}
+async function adoptRunning() {
+  let list = []; try { list = JSON.parse(fs.readFileSync(RUNF, 'utf8')); } catch { return 0; }
+  let n = 0;
+  for (const x of Array.isArray(list) ? list : []) {
+    if (x && typeof x.id === 'string' && Number.isInteger(x.pid) && x.pid > 1 && !running.has(x.id) && isAlive(x.pid) && await isJavaPid(x.pid)) { adopt(x.id, x.pid, +x.since); n++; }
+  }
+  saveRunning(); if (n) { startStats(); sendRunning(); }
+  return n;
+}
 /* ---------- Статистика запущенных игр: время работы и память процесса ---------- */
 const started = new Map(); let statsTimer = null;
 async function procMem(pid) {
@@ -225,8 +301,37 @@ async function sendStats() {
 }
 const startStats = () => { if (!statsTimer) { statsTimer = setInterval(sendStats, 3000); sendStats(); } };
 const stopStats = () => { if (statsTimer && ![...running.values()].some(Boolean)) { clearInterval(statsTimer); statsTimer = null; } };
+/* ---------- Старые версии (до 1.13, снапшоты, беты, альфы): natives, аргументы в одну строку, «легаси»-ассеты ---------- */
+// Какой classifier с нативными библиотеками нужен этой системе: "natives-windows", "natives-linux", "natives-osx" (в имени бывает ${arch})
+const nativeKey = l => { const k = l.natives && l.natives[plat]; return k ? String(k).replace('${arch}', process.arch === 'ia32' ? '32' : '64') : null; };
+// Распаковка natives-jar в папку игры: без META-INF и всего, что просит исключить версия; уже лежащие файлы не перезаписываем (могут быть заняты второй запущенной сборкой)
+function extractNatives(jarPath, destDir, exclude) {
+  const base = path.resolve(destDir) + path.sep;
+  for (const e of zipRead(fs.readFileSync(jarPath))) {
+    if (e.name.endsWith('/') || (exclude || []).some(x => e.name.startsWith(x))) continue;
+    const t = path.resolve(destDir, e.name); if (!t.startsWith(base)) continue;
+    const data = e.get(); try { if (fs.statSync(t).size === data.length) continue; } catch {}
+    fs.mkdirSync(path.dirname(t), { recursive: true }); fs.writeFileSync(t, data);
+  }
+}
+// Ассеты старых версий лежат по обычным именам (звуки, значок), а не по хешам: «virtual» — в assets/virtual/<индекс>, «map_to_resources» — в папку resources сборки
+function copyLegacyAssets(index, dest) {
+  const base = path.resolve(dest) + path.sep;
+  for (const [name, o] of Object.entries(index.objects || {})) {
+    const t = path.resolve(dest, name); if (!t.startsWith(base)) continue;
+    const src = path.join(ROOT, 'assets', 'objects', o.hash.slice(0, 2), o.hash);
+    if (fs.existsSync(t) || !fs.existsSync(src)) continue;
+    fs.mkdirSync(path.dirname(t), { recursive: true }); fs.copyFileSync(src, t);
+  }
+}
+// --width/--height/--fullscreen понимают версии начиная примерно с 1.8; бетам, альфам и совсем старым релизам их передавать нельзя
+const legacyWindowArgs = (id, type) => {
+  if (type === 'old_alpha' || type === 'old_beta') return false;
+  const r = /^1\.(\d+)/.exec(id); if (r) return +r[1] >= 8;
+  const s = /^(\d{2})w\d{2}/.exec(id); return !!s && +s[1] >= 14;
+};
 async function launch(o) {
-  const t = dm.start('Minecraft ' + o.id, { unit: 'percent' });
+  const t = dm.lazy('Minecraft ' + o.id, { unit: 'percent' }); // в «Загрузках» появится, только если что-то действительно скачивается
   try { const r = await taskCtx.run(t, () => launchImpl(o, t)); t.finish(); return r; } catch (e) { t.fail(e); throw e; }
 }
 async function launchImpl({ lver, id, pid, name, nick, ram, jvm, loader, java: jsel, ww, wh, fullscreen }, task) {
@@ -237,8 +342,9 @@ async function launchImpl({ lver, id, pid, name, nick, ram, jvm, loader, java: j
   if (!e) throw new Error('Версия не найдена');
   send('Описание версии', 2);
   const base = await getJson(e.url);
-  if (!base.arguments) throw new Error('Версии старше 1.19 пока не поддерживаются');
-  const need = base.javaVersion?.majorVersion || 17;
+  const legacy = !base.arguments; // старый формат описания версии (до 1.13)
+  if (loader !== 'Vanilla' && (e.type === 'old_alpha' || e.type === 'old_beta')) throw new Error('Загрузчики не поддерживают альфа- и бета-версии');
+  const need = base.javaVersion?.majorVersion || (legacy ? 8 : 17);
   const known = await findJava(), norm = p => process.platform === 'win32' ? path.resolve(String(p)).toLowerCase() : path.resolve(String(p));
   if (jsel && jsel !== 'auto' && ![...known.map(j => j.path), ...readCustom()].some(p => norm(p) === norm(jsel))) throw new Error('Выбранная Java не найдена в списке. Обновите список Java в настройках');
   const java = jsel && jsel !== 'auto' ? jsel : pickJava(known, need)?.path;
@@ -264,9 +370,10 @@ async function launchImpl({ lver, id, pid, name, nick, ram, jvm, loader, java: j
     v = merge(base, child);
   }
   const libs = v.libraries.filter(l => allowed(l.rules));
-  if (libs.some(l => l.natives)) throw new Error('Версии старше 1.19 пока не поддерживаются');
-  const arts = libs.map(artOf); let n = 0;
-  await pool(arts, 8, async a => { await download(a.url, path.join(ROOT, 'libraries', a.path)); send('Загрузка библиотек', 10 + 25 * ++n / arts.length); });
+  const arts = libs.filter(l => !l.natives || l.downloads?.artifact).map(artOf); // библиотека, у которой есть только natives, в classpath не попадает
+  const nats = libs.filter(l => l.natives).map(l => { const k = nativeKey(l), a = k && l.downloads?.classifiers?.[k]; return a ? { a: { path: a.path, url: a.url }, exclude: l.extract?.exclude || [] } : null; }).filter(Boolean);
+  let n = 0; const total = arts.length + nats.length;
+  await pool([...arts, ...nats.map(x => x.a)], 8, async a => { await download(a.url, path.join(ROOT, 'libraries', a.path)); send('Загрузка библиотек', 10 + 25 * ++n / total); });
 
   const index = await getJson(base.assetIndex.url);
   const ip = path.join(ROOT, 'assets', 'indexes', base.assetIndex.id + '.json');
@@ -277,32 +384,41 @@ async function launchImpl({ lver, id, pid, name, nick, ram, jvm, loader, java: j
     await download('https://resources.download.minecraft.net/' + h, path.join(ROOT, 'assets', 'objects', h));
     if (++n % 50 === 0) send('Загрузка ассетов', 35 + 60 * n / objs.length);
   });
+  const virtualDir = path.join(ROOT, 'assets', 'virtual', base.assetIndex.id), resDir = path.join(inst(pid), 'resources');
+  if (index.map_to_resources) copyLegacyAssets(index, resDir); else if (index.virtual) copyLegacyAssets(index, virtualDir);
   send('Запуск игры', 98);
 
   const gameDir = inst(pid);
   const natives = path.join(vdir, 'natives');
   fs.mkdirSync(gameDir, { recursive: true }); fs.mkdirSync(natives, { recursive: true });
+  for (const x of nats) extractNatives(path.join(ROOT, 'libraries', x.a.path), natives, x.exclude);
   const cp = [...new Set([...arts.map(a => path.join(ROOT, 'libraries', a.path)), jar])].join(path.delimiter);
   const vars = {
     auth_player_name: A ? A.name : nick, version_name: v.id, game_directory: gameDir, assets_root: path.join(ROOT, 'assets'),
     assets_index_name: base.assetIndex.id, auth_uuid: A ? A.uuid : offlineUuid(nick), auth_access_token: A ? A.token : '0', clientid: '', auth_xuid: '',
     user_type: A ? (A.ely ? 'mojang' : 'msa') : 'legacy', version_type: base.type, natives_directory: natives, launcher_name: 'Nexora', launcher_version: app.getVersion(),
-    classpath: cp, library_directory: path.join(ROOT, 'libraries'), classpath_separator: path.delimiter
+    classpath: cp, library_directory: path.join(ROOT, 'libraries'), classpath_separator: path.delimiter,
+    // для старых версий
+    game_assets: index.map_to_resources ? resDir : index.virtual ? virtualDir : path.join(ROOT, 'assets'), user_properties: '{}', profile_name: A ? A.name : nick,
+    auth_session: 'token:' + (A ? A.token : '0') + ':' + String(A ? A.uuid : offlineUuid(nick)).replace(/-/g, '')
   };
   const flat = a => a.flatMap(x => typeof x === 'string' ? [x] : allowed(x.rules) ? [].concat(x.value) : []);
   const fill = s => s.replace(/\$\{(\w+)\}/g, (_, k) => vars[k] ?? '');
   const num = n => { n = Math.round(+n); return n >= 200 && n <= 20000 ? n : 0; };
-  const extra = fullscreen ? ['--fullscreen'] : num(ww) && num(wh) ? ['--width', String(num(ww)), '--height', String(num(wh))] : [];
+  const extra = legacy && !legacyWindowArgs(id, e.type) ? [] : fullscreen ? ['--fullscreen'] : num(ww) && num(wh) ? ['--width', String(num(ww)), '--height', String(num(wh))] : [];
   const agent = A?.ely ? [`-javaagent:${await ensureAuthlib()}=https://authserver.ely.by/api/authlib-injector`] : [];
   const mem = Math.round(+ram); if (!(mem >= 256 && mem <= 1048576)) throw new Error('Некорректный объём памяти');
-  const args = [`-Xmx${mem}M`, ...agent, ...(jvm || '').split(/\s+/).filter(Boolean), ...flat(v.arguments.jvm).map(fill), v.mainClass, ...flat(v.arguments.game).map(fill), ...extra];
+  const jvmArgs = legacy ? ['-Djava.library.path=${natives_directory}', '-cp', '${classpath}'] : flat(v.arguments.jvm); // старые версии не описывают JVM-аргументы
+  const gameArgs = legacy ? String(v.minecraftArguments || '').split(/\s+/).filter(Boolean) : flat(v.arguments.game);
+  const args = [`-Xmx${mem}M`, ...agent, ...splitArgs(jvm), ...jvmArgs.map(fill), v.mainClass, ...gameArgs.map(fill), ...extra];
 
   return new Promise((resolve, reject) => {
-    const p = spawn(java, args, { cwd: gameDir }); running.set(pid, p);
+    // detached: на Windows Node помещает обычных потомков в «задачу», которую система закрывает вместе с лаунчером, — игра закрывалась бы вместе с ним
+    const p = spawn(java, args, { cwd: gameDir, detached: true, windowsHide: true }); running.set(pid, p);
     p.on('error', er => reject(new Error(er.code === 'ENOENT' ? 'Java не найдена. Нужна Java {0}|' + need : er.message)));
-    p.on('spawn', () => { started.set(pid, Date.now()); startStats(); gameStarted(); resolve(); });
+    p.on('spawn', () => { started.set(pid, Date.now()); saveRunning(); startStats(); gameStarted(); resolve(); });
     p.stdout.on('data', d => log(String(d).trimEnd())); p.stderr.on('data', d => log(String(d).trimEnd()));
-    p.on('close', c => { running.delete(pid); started.delete(pid); stopStats(); sendRunning(); log('Игра закрыта, код {0}|' + c); gameStopped(); });
+    p.on('close', c => gameEnded(pid, c));
   });
 }
 
@@ -316,10 +432,14 @@ ipcMain.handle('net:check', async () => {
     catch (e) { return { n, ok: false, err: String(e?.cause?.code || e?.message || e).slice(0, 90) }; }
   }));
 });
+// Все версии из манифеста Mojang: release, snapshot, old_beta, old_alpha (новые сверху). Какие показывать — решают настройки
+let verCache = null;
 ipcMain.handle('versions', async () => {
-  const ids = (await getJson(MANIFEST)).versions.filter(v => v.type === 'release').map(v => v.id);
-  return ids.slice(0, ids.indexOf('1.19') + 1);
+  if (verCache && verCache.t > Date.now() - 6e5) return verCache.v;
+  const v = (await getJson(MANIFEST)).versions.filter(x => x && typeof x.id === 'string' && ['release', 'snapshot', 'old_beta', 'old_alpha'].includes(x.type)).map(x => ({ id: x.id, type: x.type, time: x.releaseTime || x.time || '' }));
+  verCache = { t: Date.now(), v }; return v;
 });
+ipcMain.handle('ui:zoom', (_, pct) => { const f = Math.min(2, Math.max(0.5, (+pct || 100) / 100)); win?.webContents.setZoomFactor(f); return f; });
 ipcMain.handle('launch', async (_, o) => {
   if (running.has(o.pid)) throw new Error('Эта сборка уже запущена');
   running.set(o.pid, null); sendRunning();
@@ -328,7 +448,7 @@ ipcMain.handle('launch', async (_, o) => {
 ipcMain.handle('java:list', (_, force) => findJava(force));
 /* ---- Помощник по Java: какая версия нужна, что найдено, скачивание рантайма Mojang ---- */
 const { RUNTIME_INDEX_URL, platformKey, heuristicMajor, pickRuntime, installRuntime } = require('./java-runtime');
-const MC_ID = /^[A-Za-z0-9._-]{1,40}$/, withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+const MC_ID = /^(?!\.+$)[A-Za-z0-9._ -]{1,40}$/, withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 let rtCache = null;
 async function runtimeIndex() {
   if (rtCache && rtCache.t > Date.now() - 6e5) return rtCache.v;
@@ -336,8 +456,8 @@ async function runtimeIndex() {
 }
 async function neededJava(mc) {
   if (!MC_ID.test(mc)) return { need: 17, source: 'estimate' };
-  try { const f = path.join(ROOT, 'versions', mc, mc + '.json'); if (fs.existsSync(f)) { const v = JSON.parse(fs.readFileSync(f, 'utf8')); if (v.javaVersion?.majorVersion) return { need: v.javaVersion.majorVersion, source: 'version' }; } } catch {}
-  try { const man = await withTimeout(getJson(MANIFEST), 5000), e = man.versions.find(v => v.id === mc); if (e) { const b = await withTimeout(getJson(e.url), 5000); if (b.javaVersion?.majorVersion) return { need: b.javaVersion.majorVersion, source: 'mojang' }; } } catch {}
+  try { const f = path.join(ROOT, 'versions', mc, mc + '.json'); if (fs.existsSync(f)) { const v = JSON.parse(fs.readFileSync(f, 'utf8')); if (v.javaVersion?.majorVersion) return { need: v.javaVersion.majorVersion, source: 'version' }; if (v.libraries && !v.arguments) return { need: 8, source: 'version' }; } } catch {}
+  try { const man = await withTimeout(getJson(MANIFEST), 5000), e = man.versions.find(v => v.id === mc); if (e) { const b = await withTimeout(getJson(e.url), 5000); if (b.javaVersion?.majorVersion) return { need: b.javaVersion.majorVersion, source: 'mojang' }; if (!b.arguments) return { need: 8, source: 'mojang' }; } } catch {}
   return { need: heuristicMajor(mc), source: 'estimate' };
 }
 ipcMain.handle('java:assist', async (_, mc) => {
@@ -813,7 +933,7 @@ ipcMain.handle('mr:modpack', async (_, { projectId, versionId, pid }) => {
   if (!f || !/\.mrpack$/i.test(f.filename) || !String(f.url).startsWith('https://cdn.modrinth.com/')) throw new Error('В этой версии нет файла .mrpack');
   const r = await fetch(f.url); if (!r.ok) throw new Error('Modrinth: ' + r.status);
   const total = +r.headers.get('content-length') || f.size || 0, chunks = []; let got = 0;
-  const op = instOp('modpack', 'Модпак: ' + p.title);
+  const ins = beginInstall(pid), op = instOp('modpack', 'Модпак: ' + p.title);
   try {
     const out = await taskCtx.run(op.task, async () => {
       if (r.body) {
@@ -825,8 +945,8 @@ ipcMain.handle('mr:modpack', async (_, { projectId, versionId, pid }) => {
       m.n = m.n || p.title; m.img = await iconData(p.icon_url);
       return m;
     });
-    op.end(); return out;
-  } catch (e) { op.end(e); throw e; }
+    endInstall(pid, true, ins.existed); op.end(); return out;
+  } catch (e) { endInstall(pid, false, ins.existed); op.end(e); throw e; }
 });
 const hashMemo = new Map(), idCache = new Map();
 const sha1 = f => { const st = fs.statSync(f), k = f + st.size + st.mtimeMs; if (!hashMemo.has(k)) hashMemo.set(k, crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')); return hashMemo.get(k); };
@@ -965,6 +1085,10 @@ ipcMain.handle('profile:import', async (_, pid) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Nexora / Modrinth', extensions: ['zip', 'mrpack'] }] });
   if (r.canceled) return null;
   const es = zipRead(fs.readFileSync(r.filePaths[0])), m = es.find(e => e.name === 'nexora-profile.json');
+  const ins = beginInstall(pid); let okI = false;
+  try { const res = await importProfile(es, m, pid); okI = true; return res; } finally { endInstall(pid, okI, ins.existed); }
+});
+async function importProfile(es, m, pid) {
   if (es.some(e => e.name === 'modrinth.index.json')) {
     const op = instOp('modpack', 'Импорт сборки');
     try { const r2 = await taskCtx.run(op.task, () => importMrpack(es, pid, o => { win.webContents.send('impprog', o); op.p('items', 'Установка файлов', o.done, o.total); })); op.end(); return r2; }
@@ -979,7 +1103,7 @@ ipcMain.handle('profile:import', async (_, pid) => {
   }
   const meta = JSON.parse(m.get().toString('utf8')); checkMc(meta.v);
   return meta;
-});
+}
 ipcMain.handle('profile:copy', (_, src, dst) => { if (running.has(src)) throw new Error('Сначала закройте игру'); if (fs.existsSync(inst(src))) fs.cpSync(inst(src), inst(dst), { recursive: true }); });
 const EXT = { mods: /\.jar$/i, resourcepacks: /\.zip$/i, shaderpacks: /\.zip$/i };
 ipcMain.handle('inst:copy', (_, pid, k, files) => {
@@ -989,7 +1113,32 @@ ipcMain.handle('inst:copy', (_, pid, k, files) => {
 });
 
 /* ---------- Файлы сборки ---------- */
-const inst = pid => { if (!/^[\w.-]+$/.test(pid) || /^\.+$/.test(pid)) throw new Error('bad id'); return path.join(ROOT, 'instances', pid); };
+const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i; // зарезервированные имена Windows (даже с расширением)
+const inst = pid => {
+  if (!/^[\w.-]+$/.test(pid) || /^\.+$/.test(pid)) throw new Error('bad id');
+  if (process.platform === 'win32' && (WIN_RESERVED.test(pid) || /[. ]$/.test(pid))) throw new Error('Недопустимое имя папки сборки');
+  return path.join(ROOT, 'instances', pid);
+};
+/* Новая сборка (модпак, импорт): пока идёт установка, в папке лежит метка. Не завершилась — папка удаляется сразу или при следующем запуске лаунчера. */
+const INSTALL_MARK = '.installing';
+function beginInstall(pid) {
+  const d = inst(pid), existed = fs.existsSync(d); fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, INSTALL_MARK), JSON.stringify({ t: Date.now(), fresh: !existed })); return { existed };
+}
+function endInstall(pid, ok, existed) {
+  const d = inst(pid);
+  try { fs.rmSync(path.join(d, INSTALL_MARK), { force: true }); if (!ok && !existed) fs.rmSync(d, { recursive: true, force: true }); } catch {}
+}
+function cleanupIncomplete() {
+  const base = path.join(ROOT, 'instances'); let es = []; try { es = fs.readdirSync(base, { withFileTypes: true }); } catch { return 0; }
+  let n = 0;
+  for (const e of es) {
+    const mk = path.join(base, e.name, INSTALL_MARK); if (!e.isDirectory() || !fs.existsSync(mk)) continue;
+    let fresh = false; try { fresh = JSON.parse(fs.readFileSync(mk, 'utf8')).fresh === true; } catch {}
+    try { if (fresh) { fs.rmSync(path.join(base, e.name), { recursive: true, force: true }); n++; } else fs.rmSync(mk, { force: true }); } catch {}
+  }
+  return n;
+}
 const KIND = { mods: 'mods', resourcepacks: 'resourcepacks', shaderpacks: 'shaderpacks', worlds: 'saves', screenshots: 'screenshots' };
 const kdir = (pid, k) => { if (!KIND[k]) throw new Error('bad kind'); return path.join(inst(pid), KIND[k]); };
 const safe = n => { if (n !== path.basename(n) || /^\.+$/.test(n)) throw new Error('bad name'); return n; };
@@ -1115,7 +1264,8 @@ ipcMain.handle('rpc:set', (_, a) => {
   if (rpc.want) rpcConnect();
   rpcApply();
 });
-app.on('before-quit', () => { rpc.sock?.destroy(); tray?.destroy(); tray = null; });
+app.on('before-quit', () => { quitting = true; rpc.sock?.destroy(); tray?.destroy(); tray = null; });
+app.on('activate', () => { if (hiddenToTray) showFromTray(); });
 
 /* ---------- Ярлык сборки и автозапуск ---------- */
 let pendingPid = (process.argv.find(a => a.startsWith('--launch=')) || '').slice(9) || null;
@@ -1163,16 +1313,31 @@ ipcMain.handle('upd:check', async () => {
 ipcMain.handle('upd:download', () => { autoUpdater?.downloadUpdate().catch(e => updSend({ state: 'error', message: String(e.message).slice(0, 160) })); });
 ipcMain.handle('upd:install', () => autoUpdater?.quitAndInstall());
 
+// Окно показывает только нашу страницу: новые окна, переходы по ссылкам и запросы разрешений (камера, микрофон…) запрещены
+function hardenWindow(w) {
+  const wc = w.webContents;
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.on('will-navigate', (e, url) => { if (url !== wc.getURL()) e.preventDefault(); });
+  wc.on('will-redirect', e => e.preventDefault());
+  wc.on('will-attach-webview', e => e.preventDefault());
+  const ses = session && session.defaultSession;
+  if (ses) { ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); ses.setPermissionCheckHandler && ses.setPermissionCheckHandler(() => false); }
+}
 app.whenReady().then(() => {
   if (!gotLock) { app.quit(); return; }
-  accStore.load(); dm.setLimit((+readCfg().dlLimit || 0) * 1048576);
+  cleanupIncomplete(); accStore.load(); dm.setLimit((+readCfg().dlLimit || 0) * 1048576);
   win = new BrowserWindow({
     width: 1100, height: 720, minWidth: 720, minHeight: 560, title: 'Nexora Launcher', autoHideMenuBar: true,
     show: false, icon: path.join(__dirname, 'build', 'icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#141218' : '#FEF7FF',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false }
   });
+  hardenWindow(win);
+  win.on('close', onWindowClose);
+  const wc = win.webContents; wc.setVisualZoomLevelLimits && wc.setVisualZoomLevelLimits(1, 1);
+  wc.on('did-finish-load', () => { const s = +readCfg().uiScale; wc.setZoomFactor(s >= 50 && s <= 200 ? s / 100 : 1); sendRunning(); sendStats(); });
   win.loadFile('renderer/index.html');
   win.once('ready-to-show', () => win.show());
+  adoptRunning();
   setupUpdater();
 });
 app.on('window-all-closed', () => app.quit());

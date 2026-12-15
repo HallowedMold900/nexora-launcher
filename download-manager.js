@@ -10,14 +10,14 @@ const sleepDefault = ms => new Promise(r => setTimeout(r, ms));
 class DownloadManager {
   constructor({ emit = () => {}, now = Date.now, sleep = sleepDefault, keep = 25 } = {}) {
     this.emit = emit; this.now = now; this.sleep = sleep; this.keep = keep;
-    this.paused = false; this.limit = 0; // байт/с, 0 — без ограничения
+    this.paused = false; this.pauseEpoch = 0; this.limit = 0; // байт/с, 0 — без ограничения
     this._free = 0; this._gate = null; this._wake = null;
     this._samples = []; this._tasks = []; this._seq = 0; this._timer = null; this._dirty = false; this._lastEmit = 0;
   }
 
   /* ---- управление ---- */
   setLimit(bytesPerSec) { const n = Math.round(+bytesPerSec); this.limit = n > 0 ? Math.min(n, 2 ** 40) : 0; this._free = 0; this._changed(true); }
-  pause() { if (this.paused) return; this.paused = true; this._gate = new Promise(r => { this._wake = r; }); this._changed(true); }
+  pause() { if (this.paused) return; this.paused = true; this.pauseEpoch++; this._gate = new Promise(r => { this._wake = r; }); this._changed(true); }
   resume() { if (!this.paused) return; this.paused = false; const w = this._wake; this._gate = this._wake = null; if (w) w(); this._changed(true); }
   async gate() { while (this.paused) await this._gate; }
 
@@ -54,6 +54,19 @@ class DownloadManager {
       retrying(name, n, max, msg) { t.tries++; t.label = `повтор ${n}/${max}: ${name}`; t.error = ''; t.warn = msg ? String(msg).slice(0, 160) : ''; self._changed(true); },
       finish() { if (t.state !== 'active') return; t.state = 'done'; if (t.total) t.done = t.total; t.label = ''; t.warn = ''; self._changed(true); },
       fail(err) { if (t.state !== 'active') return; t.state = 'error'; t.error = String((err && err.message) || err || 'Ошибка').slice(0, 300); self._changed(true); },
+    };
+  }
+  // «Ленивая» задача: в списке появляется только когда что-то реально скачивается (activate()). Нужна для запуска игры:
+  // если все файлы уже на месте, в окне «Загрузки» не должно появляться пустых строк.
+  lazy(title, opts = {}) {
+    let t = null, pend = null; const self = this, ensure = () => { if (!t) { t = self.start(title, opts); if (pend) t.update(...pend); } return t; };
+    return {
+      get active() { return !!t; },
+      activate: ensure,
+      update(...a) { if (t) t.update(...a); else pend = a; },
+      retrying(...a) { ensure().retrying(...a); },
+      finish() { if (t) t.finish(); },
+      fail(err) { if (t) t.fail(err); },
     };
   }
   retry(id) {

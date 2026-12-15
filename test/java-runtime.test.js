@@ -102,3 +102,10 @@ test('адреса вне разрешённого списка отвергаю
   await J.installRuntime({ manifest: { url: 'https://piston-data.mojang.com/m.json' } }, path.join(root, 'd2'), path.join(root, 't2'), mkDeps({ allowUrl: allow, fetchJson: async () => good, downloadFile: async (u, d, cb) => { fs.writeFileSync(d, BIN); cb(1); } }));
   assert.ok(fs.existsSync(path.join(root, 'd2', 'bin', 'java')));
 });
+
+test('какая Java нужна старым и снапшотным версиям', () => {
+  const t = { 'b1.7.3': 8, 'a1.2.6': 8, 'c0.30_01c': 8, 'rd-132211': 8, 'inf-20100618': 8, '1.8.9': 8, '1.12.2': 8,
+    '13w01a': 8, '20w14a': 8, '21w18a': 8, '21w19a': 16, '21w43a': 16, '21w44a': 17, '23w51b': 17, '24w13a': 17, '24w14a': 21, '25w02a': 21,
+    '1.20.4-pre1': 17, '1.21.4-rc1': 21, '1.14 Pre-Release 1': 8 };
+  for (const [v, n] of Object.entries(t)) assert.equal(J.heuristicMajor(v), n, v);
+});

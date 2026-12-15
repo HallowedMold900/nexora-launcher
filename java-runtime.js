@@ -20,10 +20,15 @@ function platformKey(platform = process.platform, arch = process.arch) {
   return null;
 }
 
-// Если версионного json игры нет под рукой: 1.16- → 8, 1.17 → 16, 1.18–1.20.4 → 17, 1.20.5–1.21.x → 21, 26.x и новее → 25
+// Если версионного json игры нет под рукой: 1.16- → 8, 1.17 → 16, 1.18–1.20.4 → 17, 1.20.5–1.21.x → 21, 26.x и новее → 25.
+// Беты, альфы и классика (b1.7.3, a1.2.6, c0.30_01c, rd-132211, inf-…) → 8. Снапшоты вида 24w14a: до 21w19a → 8, до 21w44a → 16, до 24w14a → 17, дальше → 21.
 function heuristicMajor(mc) {
-  const m = String(mc || '').match(/^(\d+)\.(\d+)(?:\.(\d+))?/); if (!m) return 17;
-  const a = +m[1], b = +m[2], c = +(m[3] || 0);
+  mc = String(mc || '');
+  if (/^(a|b|c|inf|rd)[\d-]/i.test(mc)) return 8;
+  const s = /^(\d{2})w(\d{2})/.exec(mc);
+  if (s) { const y = +s[1], w = +s[2]; return y > 24 || (y === 24 && w >= 14) ? 21 : y > 21 || (y === 21 && w >= 44) ? 17 : y === 21 && w >= 19 ? 16 : 8; }
+  const m = mc.match(/^(\d+)\.(\d+)(?:\.(\d+))?/); if (!m) return 17;
+  const a = +m[1], b = +m[2], c = +m[3] || 0;
   if (a >= 26) return 25;
   if (a !== 1) return 17;
   return b <= 16 ? 8 : b === 17 ? 16 : (b < 20 || (b === 20 && c < 5)) ? 17 : 21;

@@ -106,3 +106,18 @@ test('события: смена состояния уходит сразу, ч�
 test('ошибка в обработчике событий не ломает загрузку', async () => {
   const d = new DownloadManager({ emit: () => { throw new Error('окно закрыто'); } }); d.start('X').update(1, 2); await d.chunk(1);
 });
+
+test('ленивая задача: без скачивания в списке её нет, при активации появляется с последним прогрессом', () => {
+  const d = new DownloadManager(); const l = d.lazy('Minecraft 1.21', { unit: 'percent' });
+  l.update(30, 100, 'Загрузка библиотек'); l.finish();
+  assert.equal(d.snapshot().tasks.length, 0); assert.equal(l.active, false);
+  const l2 = d.lazy('Minecraft 1.21', { unit: 'percent' }); l2.update(42, 100, 'Загрузка ассетов'); l2.activate();
+  const s = d.snapshot().tasks[0]; assert.equal(s.done, 42); assert.equal(s.label, 'Загрузка ассетов'); assert.equal(l2.active, true);
+  l2.update(80, 100, 'x'); assert.equal(d.snapshot().tasks[0].done, 80); l2.finish(); assert.equal(d.snapshot().tasks[0].state, 'done');
+});
+
+test('ленивая задача: ошибка до активации не создаёт строку, после — показывается; повтор активирует сам', () => {
+  const d = new DownloadManager(); d.lazy('A').fail(new Error('нет аккаунта')); assert.equal(d.snapshot().tasks.length, 0);
+  const l = d.lazy('B'); l.activate(); l.fail(new Error('обрыв')); assert.equal(d.snapshot().tasks[0].state, 'error');
+  const l3 = d.lazy('C'); l3.retrying('f.jar', 2, 3, 'ECONNRESET'); assert.equal(d.snapshot().tasks.length, 2); assert.equal(d.snapshot().tasks[1].tries, 1);
+});

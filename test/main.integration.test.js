@@ -11,10 +11,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-main-'));
 const sent = [], handlers = {}, reqs = [], trays = [];
 let readyCb = null, quits = 0, updateMode = 'ok';
 const win = { hidden: false, skip: null, shows: 0, hides: 0,
-  webContents: { send: (ch, o) => sent.push([ch, o]) },
+  webContents: { send: (ch, o) => sent.push([ch, o]), setWindowOpenHandler(f) { this.openHandler = f; }, on(ev, f) { (this.hs = this.hs || {})[ev] = f; }, getURL: () => 'file:///app/renderer/index.html' },
   hide() { this.hidden = true; this.hides++; }, show() { this.hidden = false; this.shows++; }, focus() {}, isDestroyed: () => false, isMinimized: () => false, restore() {},
   setSkipTaskbar(v) { this.skip = v; }, loadFile() {}, once() {}, on() {} };
-class BrowserWindow { constructor() { return win; } }
+let winOpts = null, permHandler = null, permCheck = null;
+class BrowserWindow { constructor(o) { winOpts = o; return win; } }
 class Tray { constructor(img) { this.destroyed = false; this.handlers = {}; trays.push(this); } setToolTip() {} on(e, f) { this.handlers[e] = f; } setContextMenu(m) { this.menu = m; } destroy() { this.destroyed = true; } }
 const electron = {
   app: { getPath: () => tmp, getVersion: () => '9.9.9', whenReady: () => ({ then: f => { readyCb = f; } }), on() {}, requestSingleInstanceLock: () => true, quit() { quits++; }, isPackaged: false, getAppPath: () => PROJ, getLocale: () => 'ru-RU' },
@@ -23,6 +24,7 @@ const electron = {
   nativeImage: { createFromPath: () => ({ resize: () => ({}) }), createFromBuffer: () => ({}) },
   safeStorage: { isEncryptionAvailable: () => true, encryptString: s => Buffer.from('ENC:' + s), decryptString: b => Buffer.from(b).toString().slice(4) },
   net: { fetch: (u, o) => mockFetch(String(u), o || {}) },
+  session: { defaultSession: { setPermissionRequestHandler: f => { permHandler = f; }, setPermissionCheckHandler: f => { permCheck = f; } } },
 };
 const origLoad = Module._load; Module._load = function (req) { return req === 'electron' ? electron : origLoad.apply(this, arguments); };
 
@@ -44,6 +46,18 @@ const RT_MANIFEST = { files: { bin: { type: 'directory' }, lib: { type: 'directo
   'lib/modules': { type: 'file', downloads: { raw: { url: 'https://piston-data.mojang.com/v1/objects/rt21/modules', sha1: sha1(MODS), size: MODS.length } } } } };
 const RT_ENTRY = [{ version: { name: '21.0.7' }, manifest: { url: 'https://piston-data.mojang.com/v1/objects/rt21/manifest.json', sha1: 'x', size: 99 } }];
 const RT_INDEX = { linux: { 'java-runtime-delta': RT_ENTRY }, 'windows-x64': { 'java-runtime-delta': RT_ENTRY }, 'mac-os': { 'java-runtime-delta': RT_ENTRY }, 'mac-os-arm64': { 'java-runtime-delta': RT_ENTRY } };
+// CDN: поддерживает Range (206), умеет «ронять» соединение на втором куске, игнорировать Range или отвечать 416
+const cdnCtl = { cut: 0, onCut: null, ignoreRange: false, range416: false, ranges: [] };
+function cdnResp(buf, o) {
+  const rng = o.headers && o.headers.Range; cdnCtl.ranges.push(rng || null);
+  let data = buf, status = 200, cr = null;
+  if (rng && cdnCtl.range416) return json({}, 416);
+  if (rng && !cdnCtl.ignoreRange) { const st = +/bytes=(\d+)-/.exec(rng)[1]; if (st >= buf.length) return json({}, 416); data = buf.subarray(st); status = 206; cr = `bytes ${st}-${buf.length - 1}/${buf.length}`; }
+  const k = Math.max(1, Math.ceil(data.length / 4)), parts = []; for (let i = 0; i < data.length; i += k) parts.push(data.subarray(i, i + k));
+  let i = 0, cutNow = cdnCtl.cut > 0; if (cutNow) cdnCtl.cut--;
+  return { ok: true, status, headers: { get: h => h === 'content-length' ? String(data.length) : h === 'content-range' ? cr : null }, arrayBuffer: async () => data,
+    body: { getReader: () => ({ read: async () => { if (cutNow && i === 1) { if (cdnCtl.onCut) await cdnCtl.onCut(); throw new Error('ECONNRESET'); } return i < parts.length ? { done: false, value: parts[i++] } : { done: true }; }, cancel() {} }) } };
+}
 const bodyResp = (buf) => { const parts = [buf.subarray(0, buf.length >> 1), buf.subarray(buf.length >> 1)]; let i = 0; return { ok: true, status: 200, headers: { get: k => k === 'content-length' ? String(buf.length) : null }, arrayBuffer: async () => buf, body: { getReader: () => ({ read: async () => i < parts.length ? { done: false, value: parts[i++] } : { done: true }, cancel() {} }) } }; };
 const json = (o, status = 200) => ({ ok: status < 400, status, json: async () => o, text: async () => JSON.stringify(o), headers: { get: () => null } });
 function mockFetch(url, o) {
@@ -53,8 +67,8 @@ function mockFetch(url, o) {
   if (u.hostname === 'piston-data.mojang.com') return Promise.resolve(u.pathname.endsWith('/manifest.json') ? json(RT_MANIFEST) : RT_FILES[u.pathname] ? bodyResp(RT_FILES[u.pathname]) : json({}, 404));
   if (u.hostname === 'cdn.modrinth.com' && failCdn) return Promise.resolve(json({}, 503));
   if (u.hostname === 'cdn.modrinth.com') {
-    const nm = path.basename(u.pathname), n = EXTRA[nm] ? EXTRA[nm].length : (FILES[nm] || 10), buf = EXTRA[nm] || Buffer.alloc(n, 7), parts = [buf.subarray(0, n >> 1), buf.subarray(n >> 1)]; let i = 0;
-    return Promise.resolve({ ok: true, status: 200, headers: { get: k => k === 'content-length' ? String(n) : null }, arrayBuffer: async () => buf, body: { getReader: () => ({ read: async () => i < parts.length ? { done: false, value: parts[i++] } : { done: true } }) } });
+    const nm = path.basename(u.pathname), n = EXTRA[nm] ? EXTRA[nm].length : (FILES[nm] || 10), buf = EXTRA[nm] || Buffer.alloc(n, 7);
+    return Promise.resolve(cdnResp(buf, o));
   }
   if (u.hostname !== 'api.modrinth.com') return Promise.resolve(json({}, 404));
   const p = u.pathname.replace('/v2', '');
@@ -70,7 +84,7 @@ function mockFetch(url, o) {
 
 (async () => {
   // main.js + тестовый экспорт внутренностей
-  const src = fs.readFileSync(path.join(PROJ, 'main.js'), 'utf8') + '\nmodule.exports.__t = { dropRt: () => { rtCache = null; }, dm, procMem, sendStats, started, zipWrite, hideToTray, showFromTray, gameStarted, gameStopped, running, kdir, accStore, tray: () => tray, hidden: () => hiddenToTray };\n';
+  const src = fs.readFileSync(path.join(PROJ, 'main.js'), 'utf8') + '\nmodule.exports.__t = { taskCtx, download, inflight, resumable, inst, beginInstall, endInstall, cleanupIncomplete, dropRt: () => { rtCache = null; }, dm, procMem, sendStats, started, zipWrite, hideToTray, showFromTray, gameStarted, gameStopped, running, kdir, accStore, tray: () => tray, hidden: () => hiddenToTray };\n';
   const f = path.join(PROJ, '.main.test.js'); fs.writeFileSync(f, src);
   let T;
   try { T = require(f).__t; } finally { fs.rmSync(f, { force: true }); }
@@ -202,7 +216,7 @@ function mockFetch(url, o) {
   try { await handlers['launch'](null, { pid: 'p1', id: '1.21', ram: 2048 }); } catch (e) { none = e.message; }
   check('запуск без аккаунта по умолчанию: понятная ошибка сразу, без загрузок', none === 'Выберите аккаунт по умолчанию' && !reqs.some(r => r.url.includes('piston-meta')), none);
   check('после ошибки сборка не «залипла» в списке запущенных', !T.running.has('p1'));
-  const ts0 = (await H('dl:state')).tasks.filter(t => t.title === 'Minecraft 1.21'); check('неудачный запуск виден в окне загрузок с причиной', ts0.length === 1 && ts0[0].state === 'error' && ts0[0].error === 'Выберите аккаунт по умолчанию' && !ts0[0].retryable, ts0);
+  const ts0 = (await H('dl:state')).tasks.filter(t => t.title === 'Minecraft 1.21'); check('запуск, при котором ничего не скачивается, не оставляет строк в «Загрузках»', ts0.length === 0, ts0);
   await H('acc:select', rm.list.list[0].id);
 
   // ===== трей =====
@@ -210,7 +224,7 @@ function mockFetch(url, o) {
   check('трей: настройка выключена → окно не прячется', win.hides === 0 && trays.length === 0);
   setCfg({ trayOnLaunch: true }); T.running.set('p1', {}); T.gameStarted(); T.gameStarted();
   check('трей: игра запущена → окно спрятано, значок создан один раз, из панели задач убрано', win.hidden && win.hides === 1 && trays.length === 1 && win.skip === true && T.hidden());
-  check('трей: меню «Открыть лаунчер» / «Выход» (по-русски)', trays[0].menu.filter(x => x.label).map(x => x.label).join() === 'Открыть лаунчер,Выход');
+  check('трей: меню «Открыть лаунчер» / «Выход (игра продолжит работать)» (по-русски, игра идёт)', trays[0].menu.filter(x => x.label).map(x => x.label).join() === 'Открыть лаунчер,Выход (игра продолжит работать)');
   T.gameStopped();
   check('трей: пока идёт другая игра, окно не возвращается', win.hidden);
   T.running.clear(); T.gameStopped();
@@ -282,6 +296,97 @@ function mockFetch(url, o) {
   T.running.set('pNull', null); sent.length = 0; await T.sendStats();
   check('gstats: сборка, которая ещё стартует (процесса нет), пропускается', !sent.filter(([c]) => c === 'gstats').pop()[1].pNull);
   child.kill(); T.running.delete('pS'); T.running.delete('pNull'); T.started.delete('pS');
+
+  // ===== докачка (Range), объединение одинаковых загрузок, ленивая задача =====
+  const BIG = crypto.randomBytes(1000); EXTRA['big.jar'] = BIG;
+  const dlDir = path.join(tmp, 'dltest'); fs.mkdirSync(dlDir, { recursive: true }); const URLB = 'https://cdn.modrinth.com/big.jar';
+  const track = () => { let c = 0, mx = 0; return { cb: n => { c += n; mx = Math.max(mx, c); }, total: () => c, max: () => mx }; };
+  const same = f => fs.existsSync(f) && fs.readFileSync(f).equals(BIG);
+  const resetCdn = () => { cdnCtl.cut = 0; cdnCtl.onCut = null; cdnCtl.ignoreRange = false; cdnCtl.range416 = false; cdnCtl.ranges.length = 0; };
+  resetCdn(); cdnCtl.cut = 1; let trk = track(); const f1 = path.join(dlDir, 'r1.jar');
+  await T.download(URLB, f1, trk.cb);
+  check('докачка: после обрыва файл продолжен с места обрыва (Range: bytes=250-), содержимое совпадает', same(f1) && JSON.stringify(cdnCtl.ranges) === '[null,"bytes=250-"]', cdnCtl.ranges);
+  check('докачка: прогресс ровно 1000 Б, без превышения; .part и запись о докачке убраны', trk.total() === 1000 && trk.max() === 1000 && !fs.existsSync(f1 + '.part') && T.resumable.size === 0, { t: trk.total(), m: trk.max() });
+  resetCdn(); cdnCtl.cut = 1; cdnCtl.ignoreRange = true; trk = track(); const f2 = path.join(dlDir, 'r2.jar');
+  await T.download(URLB, f2, trk.cb);
+  check('сервер игнорирует Range (отдаёт 200): качаем заново, файл цел, прогресс выровнен (1000 Б)', same(f2) && trk.total() === 1000 && trk.max() === 1000, { t: trk.total(), m: trk.max(), r: cdnCtl.ranges });
+  resetCdn(); cdnCtl.cut = 1; cdnCtl.range416 = true; trk = track(); const f3 = path.join(dlDir, 'r3.jar');
+  await T.download(URLB, f3, trk.cb);
+  check('ответ 416 на диапазон: .part сбрасывается, файл скачан с нуля, прогресс 1000 Б', same(f3) && trk.total() === 1000 && JSON.stringify(cdnCtl.ranges) === '[null,"bytes=250-",null]', cdnCtl.ranges);
+  resetCdn(); const f4 = path.join(dlDir, 'r4.jar'); fs.writeFileSync(f4 + '.part', 'старый мусор'); trk = track();
+  await T.download(URLB, f4, trk.cb);
+  check('чужой .part от прошлого запуска не используется: запрос без Range, файл цел', same(f4) && JSON.stringify(cdnCtl.ranges) === '[null]' && trk.total() === 1000, cdnCtl.ranges);
+  // обрыв во время паузы не тратит попытки: 4 обрыва подряд при лимите 3 попыток
+  resetCdn(); cdnCtl.cut = 4; cdnCtl.onCut = async () => { T.dm.pause(); }; const iv = setInterval(() => { if (T.dm.paused) T.dm.resume(); }, 80); trk = track(); const f5 = path.join(dlDir, 'r5.jar'); const ep0 = T.dm.pauseEpoch;
+  await T.download(URLB, f5, trk.cb); clearInterval(iv);
+  check('обрывы во время паузы не считаются неудачей: после «Продолжить» загрузка завершилась (запросов 5, 4 паузы)', same(f5) && cdnCtl.ranges.length === 5 && T.dm.pauseEpoch - ep0 === 4 && !T.dm.paused && trk.total() === 1000, { r: cdnCtl.ranges, ep: T.dm.pauseEpoch - ep0 });
+  // три обрыва подряд без паузы: ошибка, прогресс откатывается, но .part остаётся для следующей попытки
+  resetCdn(); cdnCtl.cut = 3; trk = track(); const f6 = path.join(dlDir, 'r6.jar'); let err6 = null;
+  await T.download(URLB, f6, trk.cb).catch(e => { err6 = e.message; });
+  check('три обрыва подряд: ошибка, счётчик прогресса откатён до нуля, .part сохранён для докачки', /ECONNRESET/.test(err6 || '') && trk.total() === 0 && fs.existsSync(f6 + '.part') && fs.statSync(f6 + '.part').size > 0 && T.resumable.has(path.resolve(f6 + '.part')), { err6, t: trk.total() });
+  resetCdn(); trk = track(); await T.download(URLB, f6, trk.cb);
+  check('повторная попытка позже продолжает с сохранённого .part (Range) и приводит прогресс в порядок', same(f6) && /^bytes=\d+-$/.test(cdnCtl.ranges[0] || '') && trk.total() === 1000, { r: cdnCtl.ranges, t: trk.total() });
+  resetCdn(); const f7 = path.join(dlDir, 'r7.jar'), ta = track(), tb = track();
+  await Promise.all([T.download(URLB, f7, ta.cb), T.download(URLB, f7, tb.cb)]);
+  check('две одновременные загрузки одного файла объединены: один запрос, файл цел, нет гонки за .part', cdnCtl.ranges.length === 1 && same(f7) && ta.total() === 1000 && tb.total() === 0 && T.inflight.size === 0 && !fs.existsSync(f7 + '.part'), { n: cdnCtl.ranges.length });
+  const lz = T.dm.lazy('Ленивая 1'); await T.taskCtx.run(lz, () => T.download(URLB, f7));
+  check('ленивая задача: файл уже на месте → сети не было и строки в «Загрузках» нет', !(await H('dl:state')).tasks.some(t => t.title === 'Ленивая 1') && lz.active === false);
+  const lz2 = T.dm.lazy('Ленивая 2'); await T.taskCtx.run(lz2, () => T.download(URLB, path.join(dlDir, 'r8.jar')));
+  check('ленивая задача: при реальной загрузке строка появляется', (await H('dl:state')).tasks.some(t => t.title === 'Ленивая 2' && t.state === 'active') && lz2.active === true); lz2.finish();
+  resetCdn();
+
+  // ===== недоустановленные сборки не остаются на диске =====
+  const insBase = path.join(tmp, '.nexora', 'instances'), exists = n => fs.existsSync(path.join(insBase, n));
+  const b1 = T.beginInstall('pnew'); check('beginInstall: папка и метка созданы', exists('pnew') && exists('pnew/.installing') && b1.existed === false);
+  T.endInstall('pnew', false, b1.existed); check('сорвавшаяся установка новой сборки: папка удалена целиком', !exists('pnew'));
+  fs.mkdirSync(path.join(insBase, 'pold'), { recursive: true }); fs.writeFileSync(path.join(insBase, 'pold', 'keep.txt'), 'x'); const b2 = T.beginInstall('pold');
+  T.endInstall('pold', false, b2.existed); check('срыв установки в уже существующую папку: файлы пользователя целы, метка снята', b2.existed === true && exists('pold/keep.txt') && !exists('pold/.installing'));
+  T.beginInstall('pok'); T.endInstall('pok', true, false); check('успешная установка: папка остаётся, метки нет', exists('pok') && !exists('pok/.installing'));
+  for (const [n, fresh] of [['pcrash', true], ['pkeep', false]]) { fs.mkdirSync(path.join(insBase, n), { recursive: true }); fs.writeFileSync(path.join(insBase, n, 'f.txt'), '1'); fs.writeFileSync(path.join(insBase, n, '.installing'), JSON.stringify({ t: 1, fresh })); }
+  fs.mkdirSync(path.join(insBase, 'pplain'), { recursive: true }); fs.writeFileSync(path.join(insBase, 'pplain', 'f.txt'), '1');
+  check('очистка при старте: удалена только новая недоустановленная сборка', T.cleanupIncomplete() === 1 && !exists('pcrash') && exists('pkeep/f.txt') && !exists('pkeep/.installing') && exists('pplain/f.txt'));
+  check('успешно установленный ранее модпак не содержит метки', !exists('pm1/.installing') && exists('pm1'));
+  const keepPack = EXTRA['pack.mrpack']; EXTRA['pack.mrpack'] = Buffer.from('это не zip-архив'); let e15 = null;
+  await H('mr:modpack', { projectId: 'MP', pid: 'pfail' }).catch(e => { e15 = e.message; }); EXTRA['pack.mrpack'] = keepPack;
+  check('модпак: битый архив → ошибка, папка сборки не осталась', !!e15 && !exists('pfail'), e15);
+  EXTRA['pack.mrpack'] = T.zipWrite([{ name: 'modrinth.index.json', data: Buffer.from(JSON.stringify({ formatVersion: 1, game: 'minecraft', name: 'X', dependencies: { minecraft: '<img src=x>' }, files: [] })) }]); e15 = null;
+  await H('mr:modpack', { projectId: 'MP', pid: 'pbad' }).catch(e => { e15 = e.message; }); EXTRA['pack.mrpack'] = keepPack;
+  check('модпак: некорректная версия игры в архиве → ошибка, папка не осталась', /Некорректная версия/.test(e15 || '') && !exists('pbad'), e15);
+  const zf = path.join(tmp, 'imp.zip'); let nextZip = null; electron.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [zf] });
+  const impTry = async (pid, entries) => { fs.writeFileSync(zf, T.zipWrite(entries)); let er = null, res = null; try { res = await H('profile:import', pid); } catch (e) { er = e.message; } return { er, res }; };
+  let imp = await impTry('pimp1', [{ name: 'nexora-profile.json', data: Buffer.from(JSON.stringify({ n: 'Имп', v: '1.21', l: 'Fabric' })) }, { name: 'files/mods/x.jar', data: Buffer.from('jar') }]);
+  check('импорт архива Nexora: файлы на месте, метки нет', !imp.er && imp.res.n === 'Имп' && exists('pimp1/mods/x.jar') && !exists('pimp1/.installing'), imp);
+  imp = await impTry('pimp2', [{ name: 'nexora-profile.json', data: Buffer.from(JSON.stringify({ n: 'X', v: '<b>', l: 'Fabric' })) }, { name: 'files/mods/y.jar', data: Buffer.from('jar') }]);
+  check('импорт с некорректной версией: ошибка, уже записанные файлы удалены вместе с папкой', /Некорректная версия/.test(imp.er || '') && !exists('pimp2'), imp.er);
+  imp = await impTry('pimp3', [{ name: 'readme.txt', data: Buffer.from('не сборка') }]);
+  check('импорт чужого архива: понятная ошибка, пустой папки не осталось', /не архив сборки/.test(imp.er || '') && !exists('pimp3'), imp.er);
+
+  // ===== имена папок сборок для Windows =====
+  const plat = Object.getOwnPropertyDescriptor(process, 'platform'); Object.defineProperty(process, 'platform', { value: 'win32' });
+  const throwsBad = id => { try { T.inst(id); return false; } catch { return true; } };
+  const badIds = ['con', 'CON', 'nul.txt', 'COM1', 'lpt9', 'aux', 'prn.x', 'abc.', 'x..'], okIds = ['p1', 'conn', 'console', 'com10', 'lpt', '_con', 'abc.def', 'a-b'];
+  const rb = badIds.filter(id => !throwsBad(id)), ro = okIds.filter(id => throwsBad(id));
+  Object.defineProperty(process, 'platform', plat);
+  check('Windows: зарезервированные имена и точка в конце отвергаются, обычные проходят', rb.length === 0 && ro.length === 0, { notRejected: rb, wronglyRejected: ro });
+  check('вне Windows те же имена не мешают (на других ОС папка con допустима)', !throwsBad('con') && throwsBad('../x') && throwsBad('..'));
+
+  // ===== двойной «Играть» =====
+  await H('acc:select', null); T.running.clear();
+  const [r1, r2] = await Promise.allSettled([handlers['launch'](null, { pid: 'pdbl', id: '1.21', ram: 2048 }), handlers['launch'](null, { pid: 'pdbl', id: '1.21', ram: 2048 })]);
+  check('двойной запуск: первый идёт своим чередом, второй сразу отклонён «уже запущена»', r2.status === 'rejected' && r2.reason.message === 'Эта сборка уже запущена' && r1.status === 'rejected' && r1.reason.message === 'Выберите аккаунт по умолчанию', { r1: r1.reason && r1.reason.message, r2: r2.reason && r2.reason.message });
+  check('после завершения записей о запуске не осталось, можно запускать снова', !T.running.has('pdbl'));
+  await H('acc:select', (await H('acc:list')).list[0].id);
+
+  // ===== защита окна =====
+  const wp = winOpts.webPreferences;
+  check('окно: sandbox, contextIsolation, без nodeIntegration, webSecurity, без небезопасного содержимого', wp.sandbox === true && wp.contextIsolation === true && wp.nodeIntegration === false && wp.webSecurity === true && wp.allowRunningInsecureContent === false, wp);
+  check('окно: открытие новых окон запрещено', win.webContents.openHandler({ url: 'https://evil.example' }).action === 'deny');
+  const nav = url => { const ev = { prevented: false, preventDefault() { this.prevented = true; } }; win.webContents.hs['will-navigate'](ev, url); return ev.prevented; };
+  check('окно: переход на чужой адрес запрещён, перезагрузка собственной страницы разрешена', nav('https://evil.example/') === true && nav('file:///etc/passwd') === true && nav('file:///app/renderer/index.html') === false);
+  const ev2 = { p: false, preventDefault() { this.p = true; } }, ev3 = { p: false, preventDefault() { this.p = true; } }; win.webContents.hs['will-redirect'](ev2); win.webContents.hs['will-attach-webview'](ev3);
+  check('окно: редиректы и webview запрещены', ev2.p && ev3.p);
+  let granted = 'не вызван'; permHandler({}, 'media', v => { granted = v; });
+  check('окно: запросы разрешений (камера, микрофон и т.п.) отклоняются', granted === false && permCheck() === false);
   console.log('\nИТОГ: ' + pass + ' прошло, ' + fail + ' не прошло');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('СБОЙ СТЕНДА', e); fs.rmSync(path.join(PROJ, '.main.test.js'), { force: true }); process.exit(2); });
