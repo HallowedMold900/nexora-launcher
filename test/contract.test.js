@@ -3,7 +3,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(root, f), 'utf8');
-const main = read('main.js'), pre = read('preload.js'), html = read('renderer/index.html'), js = read('renderer/renderer.js'), pkg = JSON.parse(read('package.json'));
+const main = read('main.js'), pre = read('preload.js'), html = read('renderer/index.html'), js = read('renderer/renderer.js') + '\n' + read('renderer/features.js'), pkg = JSON.parse(read('package.json'));
 
 test('каждый $("#id") из renderer.js есть в разметке или в шаблонах JS', () => {
   const ids = new Set([...(html + js).matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));

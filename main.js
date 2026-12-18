@@ -253,6 +253,8 @@ const gameStopped = () => {
 
 /* ---------- Запуск ---------- */
 const running = new Map(); // pid сборки -> процесс игры
+const { GameConsole, tailLines, sanitize, uploadMclogs } = require('./game-console'), compat = require('./compat-check');
+const con = new GameConsole({ emit: b => win?.webContents.send('con:lines', b) }), stopping = new Set(); // stopping: игры, остановленные кнопкой лаунчера (не крэш)
 const sendRunning = () => { win?.webContents.send('running', [...running.keys()]); if (tray) { try { tray.setContextMenu(trayMenu()); } catch {} } };
 /* ---------- Запущенные игры переживают лаунчер: список процессов хранится в running.json и подхватывается при следующем запуске ---------- */
 const RUNF = path.join(ROOT, 'running.json');
@@ -269,6 +271,7 @@ function gameEnded(id, code) {
   const h = running.get(id); if (h && h.iv) clearInterval(h.iv);
   running.delete(id); started.delete(id); saveRunning(); stopStats(); sendRunning();
   win?.webContents.send('log', 'Игра закрыта, код {0}|' + code); gameStopped();
+  con.end(id, 'Nexora: игра закрыта, код ' + code); win?.webContents.send('con:ended', { id, code: String(code), user: stopping.delete(id) });
 }
 function adopt(id, pid, since) {
   const h = { pid, adopted: true, kill() { try { process.kill(pid); } catch {} } };
@@ -414,10 +417,11 @@ async function launchImpl({ lver, id, pid, name, nick, ram, jvm, loader, java: j
 
   return new Promise((resolve, reject) => {
     // detached: на Windows Node помещает обычных потомков в «задачу», которую система закрывает вместе с лаунчером, — игра закрывалась бы вместе с ним
+    con.start(pid, name || pid); con.note(pid, 'Nexora: запуск Minecraft ' + id + (loader && loader !== 'Vanilla' ? ' · ' + loader : ''));
     const p = spawn(java, args, { cwd: gameDir, detached: true, windowsHide: true }); running.set(pid, p);
     p.on('error', er => reject(new Error(er.code === 'ENOENT' ? 'Java не найдена. Нужна Java {0}|' + need : er.message)));
     p.on('spawn', () => { started.set(pid, Date.now()); saveRunning(); startStats(); gameStarted(); resolve(); });
-    p.stdout.on('data', d => log(String(d).trimEnd())); p.stderr.on('data', d => log(String(d).trimEnd()));
+    p.stdout.on('data', d => { log(String(d).trimEnd()); con.write(pid, d, false); }); p.stderr.on('data', d => { log(String(d).trimEnd()); con.write(pid, d, true); });
     p.on('close', c => gameEnded(pid, c));
   });
 }
@@ -759,7 +763,22 @@ ipcMain.handle('skin:apply', async (_, variant) => {
   if (!r.ok) throw new Error('Не удалось сменить скин (' + r.status + ')');
   const pj = await r.json(); acc.skins = pj.skins || []; acc.capes = pj.capes || acc.capes; accStore.save(); addHist(pickedSkin, variant === 'slim' ? 'slim' : 'classic', 'applied'); return msView(acc);
 });
-ipcMain.handle('game:stop', (_, pid) => { running.get(pid)?.kill(); });
+ipcMain.handle('game:stop', (_, pid) => { const h = running.get(pid); if (h) { stopping.add(pid); h.kill(); } });
+
+/* ---------- Консоль игры и загрузка лога на mclo.gs ---------- */
+const latestLog = pid => path.join(inst(pid), 'logs', 'latest.log');
+ipcMain.handle('con:list', () => con.list());
+ipcMain.handle('con:get', (_, id) => con.get(String(id)));
+ipcMain.handle('con:clear', (_, id) => { con.clear(String(id)); });
+ipcMain.handle('con:latest', (_, pid) => ({ id: String(pid), lines: tailLines(latestLog(pid)) }));
+ipcMain.handle('con:openLog', (_, pid) => { const f = latestLog(pid); if (fs.existsSync(f)) shell.showItemInFolder(f); else shell.openPath(path.dirname(f)); });
+ipcMain.handle('con:upload', async (_, o) => {
+  const live = !o || o.mode !== 'file', text = live ? con.text(String(o && o.id)) : (tailLines(latestLog(String(o.id))) || []).map(l => l.s).join('\n');
+  if (!text.trim()) throw new Error('Лог пуст');
+  return uploadMclogs(sanitize(text), { fetchFn: fetch, ua: 'NexoraLauncher/' + app.getVersion() });
+});
+ipcMain.handle('clip:write', (_, t) => { clipboard.writeText(String(t).slice(0, 2e6)); });
+ipcMain.handle('clip:read', () => clipboard.readText().slice(0, 100000));
 
 /* ---------- Modrinth: каталог и обновления ---------- */
 const mr = async (p, opt = {}) => { const r = await fetch('https://api.modrinth.com/v2' + p, { ...opt, headers: { 'User-Agent': UA(), 'Content-Type': 'application/json' } }); if (!r.ok) throw new Error('Modrinth: ' + r.status); return r.json(); };
@@ -782,7 +801,7 @@ ipcMain.handle('mr:project', async (_, { id, kind, mc, loader, compat }) => {
   return { id: p.id, slug: p.slug, type: p.project_type, title: p.title, desc: p.description, icon: p.icon_url, dl: p.downloads, follows: p.followers,
     versions: vs.slice(0, 40).map(v => ({ id: v.id, name: v.version_number, type: v.version_type, date: v.date_published, gv: (v.game_versions || []).slice(-3) })) };
 });
-ipcMain.handle('open:url', (_, u) => { if (/^https:\/\/modrinth\.com\//.test(u)) shell.openExternal(u); });
+ipcMain.handle('open:url', (_, u) => { if (/^https:\/\/(modrinth\.com|mclo\.gs)\//.test(u)) shell.openExternal(u); });
 ipcMain.handle('shot:copy', (_, pid, name) => { clipboard.writeImage(nativeImage.createFromPath(path.join(kdir(pid, 'screenshots'), safe(name)))); });
 /* ---- Установка из каталога: общий расчёт для предпросмотра и самой установки ---- */
 const instProg = o => win?.webContents.send('instprog', o);
@@ -885,6 +904,22 @@ ipcMain.handle('icon:pick', async () => {
   img = img.crop({ x: Math.floor((w - sq) / 2), y: Math.floor((h - sq) / 2), width: sq, height: sq }).resize({ width: 128, height: 128, quality: 'best' });
   return 'data:image/png;base64,' + img.toPNG().toString('base64');
 });
+/* Свой фон лаунчера: картинка копируется в папку данных, в настройки попадает только file:// адрес */
+const BGDIR = path.join(ROOT, 'background');
+const bgUrl = f => require('url').pathToFileURL(f).href.replace(/[()'"]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+const bgClean = keep => { try { for (const n of fs.readdirSync(BGDIR)) if (n !== keep) fs.rmSync(path.join(BGDIR, n), { force: true }); } catch {} };
+ipcMain.handle('bg:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }] });
+  if (r.canceled) return null;
+  const src = r.filePaths[0], ext = path.extname(src).toLowerCase();
+  if (!['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].includes(ext)) throw new Error('Неподдерживаемый формат картинки');
+  if (fs.statSync(src).size > 25 * 1024 * 1024) throw new Error('Картинка больше 25 МБ');
+  if (nativeImage.createFromPath(src).isEmpty() && ext !== '.gif' && ext !== '.webp') throw new Error('Не удалось открыть картинку');
+  fs.mkdirSync(BGDIR, { recursive: true });
+  const name = 'bg-' + Date.now() + ext; fs.copyFileSync(src, path.join(BGDIR, name)); bgClean(name);
+  return bgUrl(path.join(BGDIR, name));
+});
+ipcMain.handle('bg:clear', () => { bgClean(''); });
 async function loaderVer(L, mc, lver) {
   if (lver) return lver; L = L.toLowerCase();
   if (L === 'fabric' || L === 'quilt') { const lv = await getJson(`${L === 'fabric' ? 'https://meta.fabricmc.net/v2' : 'https://meta.quiltmc.org/v3'}/versions/loader/${mc}`); return (lv.find(x => x.loader.stable !== false) || lv[0])?.loader.version; }
@@ -1141,6 +1176,8 @@ function cleanupIncomplete() {
 }
 const KIND = { mods: 'mods', resourcepacks: 'resourcepacks', shaderpacks: 'shaderpacks', worlds: 'saves', screenshots: 'screenshots' };
 const kdir = (pid, k) => { if (!KIND[k]) throw new Error('bad kind'); return path.join(inst(pid), KIND[k]); };
+/* Проверка совместимости модов сборки: зависимости, версии, дубликаты, конфликты */
+ipcMain.handle('compat:check', (_, pid, o) => compat.analyze({ dir: kdir(pid, 'mods'), mc: String(o?.mc || ''), loader: String(o?.loader || 'Vanilla'), lv: o?.lv ? String(o.lv) : '' }));
 const safe = n => { if (n !== path.basename(n) || /^\.+$/.test(n)) throw new Error('bad name'); return n; };
 ipcMain.handle('inst:list', (_, pid, k) => {
   const d = kdir(pid, k); let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return []; }

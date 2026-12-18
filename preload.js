@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('api', {
   profileExport: inv('profile:export'), profileImport: inv('profile:import'), profileCopy: inv('profile:copy'), instCopy: inv('inst:copy'),
   pathOf: f => webUtils.getPathForFile(f),
   srvList: inv('srv:list'), srvAdd: inv('srv:add'), srvRm: inv('srv:rm'),
+  conList: inv('con:list'), conGet: inv('con:get'), conClear: inv('con:clear'), conLatest: inv('con:latest'), conOpenLog: inv('con:openLog'), conUpload: inv('con:upload'),
+  compatCheck: inv('compat:check'), clipWrite: inv('clip:write'), clipRead: inv('clip:read'), bgPick: inv('bg:pick'), bgClear: inv('bg:clear'),
   getConfig: inv('cfg:get'), setConfig: inv('cfg:set'), locale: inv('locale'),
   on: (ch, f) => ipcRenderer.on(ch, (_, ...a) => f(...a))
 });

@@ -425,7 +425,7 @@ function drawList(){
   const L=LST.filter(f=>!q||(f.label+" "+(META[f.name]?.title||"")).toLowerCase().includes(q)).sort({name:(a,b)=>a.label.localeCompare(b.label),date:(a,b)=>b.mtime-a.mtime,size:(a,b)=>(b.size||0)-(a.size||0)}[FS]);
   const ups=LST.filter(f=>META[f.name]?.update);
   $("#bulk").innerHTML=(SEL.size?`<div class="tb"><strong>${tr("Выбрано")}: ${SEL.size}</strong>${k==="mods"?`<button class="btn t" data-act="bon">${tr("Включить")}</button><button class="btn t" data-act="boff">${tr("Выключить")}</button>`:""}<button class="btn t" data-act="bdel">${tr("Удалить")}</button><button class="btn t" data-act="bclr">${tr("Снять выделение")}</button></div>`:"")
-    +(LST.length?`<div class="tb"><button class="btn t" data-act="ball">${tr("Выбрать все")}</button>${ups.length?`<button class="btn" data-act="updall">${tr("Обновить все")} (${ups.length})</button>`:""}</div>`:"");
+    +(LST.length?`<div class="tb"><button class="btn t" data-act="ball">${tr("Выбрать все")}</button>${k==="mods"?`<button class="btn t" data-act="compat">${tr("Проверить совместимость")}</button>`:""}${ups.length?`<button class="btn" data-act="updall">${tr("Обновить все")} (${ups.length})</button>`:""}</div>`:"");
   box.innerHTML=L.length?L.map(f=>{const m=META[f.name];return `<div class="frow"><input type="checkbox" data-act="sel" data-name="${esc(f.name)}" ${SEL.has(f.name)?"checked":""} aria-label="select">${m?.icon||f.icon?`<img src="${esc(m?.icon||f.icon)}" width="40" height="40" alt="" style="border-radius:8px;flex:none;image-rendering:${f.icon?"pixelated":"auto"}">`:k==="worlds"?`<span class="wph"></span>`:""}<span class="grow" title="${esc(f.name)}"><strong>${esc(m?.title||f.label)}</strong>${m?.title?`<br><small>${esc(f.label)}</small>`:""}</span>${stChip(m)}${m?.update?`<button class="btn" data-act="upd1" data-name="${esc(f.name)}">${tr("Обновить")}</button>`:""}<small>${k==="worlds"?new Date(f.mtime).toLocaleDateString(LANG==="ru"?"ru-RU":LANG==="uk"?"uk-UA":"en-US"):fmtSize(f.size)}</small>${k==="mods"?`<input type="checkbox" class="tg" data-act="toggle" data-name="${esc(f.name)}" ${f.disabled?"":"checked"} aria-label="on">`:""}<button class="btn t" data-act="rm" data-name="${esc(f.name)}">${tr("Удалить")}</button></div>`}).join(""):empty;
 }
 $("#tabBody").onclick=async e=>{
@@ -443,6 +443,7 @@ $("#tabBody").onclick=async e=>{
     else if(a==="srvrm")await api.srvRm(p.id,+el.dataset.i);
     else if(a==="catalog"){openCatalog(p.id,editTab);return}
     else if(a==="sel"){el.checked?SEL.add(n):SEL.delete(n);drawList();return}
+    else if(a==="compat"){Feat.compatOpen(p);return}
     else if(a==="ball"){const all=LST.every(f=>SEL.has(f.name));LST.forEach(f=>all?SEL.delete(f.name):SEL.add(f.name));drawList();return}
     else if(a==="bclr"){SEL.clear();drawList();return}
     else if(a==="bon"||a==="boff"){for(const f of LST)if(SEL.has(f.name)&&f.disabled===(a==="bon"))await api.instToggle(p.id,f.name);SEL.clear()}
@@ -494,10 +495,11 @@ api.on("log",t=>log(tr(t)));
 $("#play").onclick=async()=>{
   if(running)return;const p=profiles[cur];if(!p){$("#addP").click();return}if(RUN.has(p.id)){api.stop(p.id);return}
     running=true;$("#play").disabled=true;updPresence();$("#playTxt").textContent=tr("Загрузка…");$("#prog").classList.add("on");
+  try{if(!await Feat.preLaunch(p)){running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");return}}catch{}
   try{await api.launch({id:p.v,pid:p.id,name:p.n,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||$("#java").value,ww:p.ww||+$("#gW").value||undefined,wh:p.wh||+$("#gH").value||undefined,fullscreen:!!(p.fullscreen||$("#gFs").checked)});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
   catch(e){log(tr("Ошибка: ")+tr(errText(e)));if(/аккаунт по умолчанию/.test(errText(e))){snack(tr(errText(e)));accOpen()}else if(/^Java не найдена\. Нужна Java/.test(errText(e))){snack(tr(errText(e)));javaHelperOpen(p.v,{scope:"p"})}else snack("Не удалось запустить, подробности в консоли")}
   setTimeout(()=>{running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");$("#barI").style.width="0"},2000)};
-async function persist(){await api.setConfig({profiles,cur,wizardDone:WIZ_DONE,defaultsCleaned:true,dlLimit:DL_LIMIT,verTypes:VTYPES,uiScale:UI_SCALE,trayQuit:$("#trayQuit").checked,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:$("#java").value,lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,v:2})}
+async function persist(){await api.setConfig({profiles,cur,wizardDone:WIZ_DONE,defaultsCleaned:true,dlLimit:DL_LIMIT,verTypes:VTYPES,uiScale:UI_SCALE,trayQuit:$("#trayQuit").checked,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:$("#java").value,lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,precheck:$("#precheck").checked,ui:Feat.data(),v:2})}
 
 /* Настройки */
 $("#ram").oninput=e=>{e.target.value=e.target.value.replace(/\D/g,"");updMem();renderHome();persist()};
@@ -643,6 +645,8 @@ dlg.onclick=e=>{if(e.target===dlg){api.authCancel();dlg.classList.remove("on")}}
 // Escape закрывает самое верхнее открытое окно (порядок в документе = порядок наложения); остальные остаются
 const ESC_DLG={
   cdlg:()=>$("#cNo").click(),
+  condlg:()=>$("#conClose").click(),
+  kdlg:()=>$("#kClose").click(),
   ldlg:()=>$("#lNo").click(),
   jdlg:()=>$("#jClose").click(),
   qdlg:()=>$("#qClose").click(),
@@ -1302,6 +1306,7 @@ for(const id of ["#dlg","#jdlg"])new MutationObserver(()=>{if(wd.classList.conta
 (async()=>{
   setLang("auto",true);splashMsg("Загрузка настроек…");
   const c=await api.getConfig();
+  Feat.init(c);
   setLang(c.lang||"auto",true);
   WIZ_DONE=c.wizardDone===true;DL_LIMIT=+c.dlLimit||0;
   if(c.verTypes&&typeof c.verTypes==='object'){for(const t of VT_ORDER)VTYPES[t]=c.verTypes[t]===true;if(!VT_ORDER.some(t=>VTYPES[t]))VTYPES.release=true}
@@ -1323,7 +1328,7 @@ for(const id of ["#dlg","#jdlg"])new MutationObserver(()=>{if(wd.classList.conta
   splashMsg("Готово");setTimeout(hideSplash,Math.max(250,1500-(performance.now()-T0)));
   api.icons().then(i=>{Object.assign(REMOTE,i);renderProfiles();fillForm();renderHome()}).catch(()=>{});
   $("#rpcOn").checked=c.rpc!==false;
-  PV=c.pview||"list";applyPV();ACC_COL=c.accent||"";AMOLED=!!c.amoled;$("#amoled").checked=AMOLED;applyTheme();renderAccents();
+  PV=c.pview||"list";applyPV();ACC_COL=c.accent||"";AMOLED=!!c.amoled;$("#amoled").checked=AMOLED;applyTheme();renderAccents();Feat.theme();
   if(c.theme&&c.theme!=="auto"){document.documentElement.dataset.theme=c.theme;$$("#theme button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t===c.theme))}
   api.rpcInfo().then(i=>{$("#rpcCard").style.display=i.available?"":"none";updPresence()}).catch(()=>{});
   api.appVersion().then(v=>{$("#verTxt").textContent="Nexora Launcher · "+tr("Версия")+" "+v.version}).catch(()=>{});
