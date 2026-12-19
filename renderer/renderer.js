@@ -1,5 +1,5 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const T0=performance.now();
+const T0=performance.now(),SPLASH_MIN_MS=700; // заставка показывается не меньше этого времени, остальное грузится уже под ней и после неё
 function splashMsg(k){const e=$("#splashTxt");if(e)e.textContent=tr(k)}
 function hideSplash(){const e=$("#splash");if(!e||e.classList.contains("hide"))return;e.classList.add("hide");setTimeout(()=>e.remove(),700)}
 setTimeout(hideSplash,15000);
@@ -240,12 +240,18 @@ function setLang(v,init){
   $("#lang").value=v||"auto";applyLang();
   if(!init){show(curView);renderProfiles();fillForm();renderHome()}
 }
-async function loadJava(sel,force){
-  const s=$("#java"),keep=sel??s.value;
+let JAVA_PENDING=null; // выбранная Java из настроек, пока список ещё не загружен (иначе сохранение настроек сбросило бы её на «авто»)
+const curJava=()=>JAVA_PENDING??$("#java").value;
+function applyJava(list,keep){
+  const s=$("#java");keep??=curJava();
   [...s.options].slice(1).forEach(o=>o.remove());
-  let list=[];try{list=await api.java(force)}catch(e){}
   for(const j of list){const o=document.createElement("option");o.value=j.path;o.textContent=`Java ${j.major} (${j.version}${j.vendor?", "+j.vendor:""}, ${j.arch})`;o.title=j.path;s.append(o)}
   if([...s.options].some(o=>o.value===keep))s.value=keep;
+}
+async function loadJava(sel,force){
+  const keep=sel??curJava();
+  let list=[];try{list=await api.java(force)}catch(e){}
+  applyJava(list,keep);JAVA_PENDING=null;
   log(tr("Найдено Java: {0}|"+list.length));
 }
 function renderLoaders(sel){
@@ -412,7 +418,8 @@ const stChip=m=>{if(!m)return META_LOADING?`<span class="sk" style="width:76px;h
 const fileKinds=["mods","resourcepacks","shaderpacks"];
 async function loadList(fresh){
   const p=profiles[cur],k=editTab;if(!$("#flist"))return;
-  const L=await api.instList(p.id,k);if(k!==editTab||!$("#flist"))return;
+  const skT=setTimeout(()=>{if(k===editTab)Feat.skelRows($("#flist"),6)},160); // показываем заглушку только если список грузится заметно долго
+  let L;try{L=await api.instList(p.id,k)}finally{clearTimeout(skT)}if(k!==editTab||!$("#flist"))return;
   LST=L;META_LOADING=fileKinds.includes(k)&&L.length>0;loadCounts();[...SEL].forEach(n=>{if(!L.some(f=>f.name===n))SEL.delete(n)});
   if(fresh){const b=$("#flist");b.classList.add("anim");setTimeout(()=>b.classList.remove("anim"),600)}
   drawList();
@@ -496,10 +503,10 @@ $("#play").onclick=async()=>{
   if(running)return;const p=profiles[cur];if(!p){$("#addP").click();return}if(RUN.has(p.id)){api.stop(p.id);return}
     running=true;$("#play").disabled=true;updPresence();$("#playTxt").textContent=tr("Загрузка…");$("#prog").classList.add("on");
   try{if(!await Feat.preLaunch(p)){running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");return}}catch{}
-  try{await api.launch({id:p.v,pid:p.id,name:p.n,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||$("#java").value,ww:p.ww||+$("#gW").value||undefined,wh:p.wh||+$("#gH").value||undefined,fullscreen:!!(p.fullscreen||$("#gFs").checked)});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
+  try{await api.launch({id:p.v,pid:p.id,name:p.n,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||curJava(),ww:p.ww||+$("#gW").value||undefined,wh:p.wh||+$("#gH").value||undefined,fullscreen:!!(p.fullscreen||$("#gFs").checked)});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
   catch(e){log(tr("Ошибка: ")+tr(errText(e)));if(/аккаунт по умолчанию/.test(errText(e))){snack(tr(errText(e)));accOpen()}else if(/^Java не найдена\. Нужна Java/.test(errText(e))){snack(tr(errText(e)));javaHelperOpen(p.v,{scope:"p"})}else snack("Не удалось запустить, подробности в консоли")}
   setTimeout(()=>{running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");$("#barI").style.width="0"},2000)};
-async function persist(){await api.setConfig({profiles,cur,wizardDone:WIZ_DONE,defaultsCleaned:true,dlLimit:DL_LIMIT,verTypes:VTYPES,uiScale:UI_SCALE,trayQuit:$("#trayQuit").checked,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:$("#java").value,lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,precheck:$("#precheck").checked,ui:Feat.data(),v:2})}
+async function persist(){await api.setConfig({profiles,cur,wizardDone:WIZ_DONE,defaultsCleaned:true,dlLimit:DL_LIMIT,verTypes:VTYPES,uiScale:UI_SCALE,trayQuit:$("#trayQuit").checked,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:curJava(),lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,precheck:$("#precheck").checked,ui:Feat.data(),v:2})}
 
 /* Настройки */
 $("#ram").oninput=e=>{e.target.value=e.target.value.replace(/\D/g,"");updMem();renderHome();persist()};
@@ -1163,7 +1170,7 @@ function javaHelperOpen(mc,opts={}){
   sel.innerHTML=versionOptions(JMC);sel.value=JMC;
   $("#jScope").innerHTML=`<option value="all">${tr("Ко всем сборкам")}</option>`+(p?`<option value="p">${tr("Только к сборке")} «${esc(p.n)}»</option>`:"");
   $("#jScope").value=opts.scope==="p"&&p?"p":"all";
-  JSEL=($("#jScope").value==="p"&&p&&p.java)||($("#java").value!=="auto"?$("#java").value:null);
+  JSEL=($("#jScope").value==="p"&&p&&p.java)||(curJava()!=="auto"?curJava():null);
   $("#jState").textContent="";jd.classList.add("on");jRefresh();
 }
 async function jRefresh(){
@@ -1318,14 +1325,17 @@ for(const id of ["#dlg","#jdlg"])new MutationObserver(()=>{if(wd.classList.conta
   await accLoad();try{const a=await api.authState();if(a)setAcc(a)}catch(e){}
   $("#gW").value=c.gw||"";$("#gH").value=c.gh||"";$("#gFs").checked=c.gfs===true;$("#trayOn").checked=c.trayOnLaunch===true;$("#trayBack").checked=c.trayRestore!==false;$("#trayBack").disabled=!$("#trayOn").checked;
   api.on("running",l=>{const prev=RUN;RUN=new Set(l);for(const k of prev){const t0=START[k]||(GST[k]&&GST[k].since);if(!RUN.has(k)&&t0){const pr=profiles.find(x=>x.id===k);if(pr){pr.played=(pr.played||0)+Date.now()-t0;persist()}delete START[k]}if(!RUN.has(k))delete GST[k]}for(const k of Object.keys(PS))if(!RUN.has(k))delete PS[k];renderProfiles();updPlay();renderHome()});
-  splashMsg("Загрузка версий…");try{const v=await api.versions();ALLV=(v||[]).map(x=>typeof x==="string"?{id:x,type:"release"}:x).filter(x=>x&&x.id&&VT_ORDER.includes(x.type));rebuildVersions();vtCounts()}catch(e){log(tr("Нет сети: список версий не обновлён"))}
-  splashMsg("Поиск Java…");await loadJava(c.java||"auto");
+  // Версии и Java не задерживают запуск: на диске есть кэш прошлого запуска, а при холодном старте под ними мерцают скелетоны
+  const applyVersions=v=>{ALLV=(v||[]).map(x=>typeof x==="string"?{id:x,type:"release"}:x).filter(x=>x&&x.id&&VT_ORDER.includes(x.type));rebuildVersions();vtCounts();renderProfiles();fillForm();renderHome()};
+  api.on("versions:update",applyVersions);api.on("java:update",l=>applyJava(l));
+  JAVA_PENDING=c.java||"auto";Feat.busy(["#java"],true);
+  Promise.allSettled([api.versions().then(applyVersions).catch(()=>log(tr("Нет сети: список версий не обновлён"))),loadJava(JAVA_PENDING)]).then(()=>{JAVA_PENDING=null;Feat.busy(["#java"],false)});
   $("#jvm").onchange=$("#java").onchange=persist;
   $("#javaRef").onclick=()=>loadJava(null,true);
   $("#javaAdd").onclick=async()=>{try{const r=await api.javaAdd();if(r){await loadJava(r.path);persist()}}catch(e){const m=String(e.message),i=m.indexOf("Это не Java"),t=i>=0?tr(m.slice(i)):m;log(t);snack(t)}};
   $("#lang").onchange=()=>{setLang($("#lang").value);persist()};
   renderProfiles();fillForm();renderHome();
-  splashMsg("Готово");setTimeout(hideSplash,Math.max(250,1500-(performance.now()-T0)));
+  splashMsg("Готово");setTimeout(hideSplash,Math.max(150,SPLASH_MIN_MS-(performance.now()-T0)));
   api.icons().then(i=>{Object.assign(REMOTE,i);renderProfiles();fillForm();renderHome()}).catch(()=>{});
   $("#rpcOn").checked=c.rpc!==false;
   PV=c.pview||"list";applyPV();ACC_COL=c.accent||"";AMOLED=!!c.amoled;$("#amoled").checked=AMOLED;applyTheme();renderAccents();Feat.theme();

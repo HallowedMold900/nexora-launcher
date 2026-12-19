@@ -1,6 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, clipboard, nativeImage, nativeTheme, Tray, Menu, session, Notification } = require('electron');
 const zlib = require('zlib');
-const http = require('http');
 // Сеть через Chromium (системный прокси, сертификаты ОС, антивирусы с проверкой HTTPS) вместо Node-fetch; понятные сетевые ошибки
 const nodeFetch = globalThis.fetch, eNet = require('electron').net;
 const netErr = (e, url) => { let host = ''; try { host = new URL(url).hostname; } catch {} const c = e?.cause; return new Error('Сетевая ошибка: {0}|' + host + ' — ' + (c?.code || c?.message || e?.message || 'fetch failed')); };
@@ -17,6 +16,10 @@ const { spawn, execFile } = require('child_process');
 
 const ROOT = path.join(app.getPath('appData'), '.nexora');
 const CFG = path.join(ROOT, 'launcher.json');
+const { HashStore, JsonCache, listFiles, mapLimit } = require('./fast-io');
+// Хэши файлов считаются потоком и запоминаются на диске; большие пачки уходят в воркеры (в сборке файл воркера лежит вне asar)
+const hashStore = new HashStore({ file: path.join(ROOT, 'cache', 'hashes.json'), workerFile: path.join(__dirname, 'hash-worker.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1') });
+const diskCache = new JsonCache(path.join(ROOT, 'cache')); // «показать старое сразу, обновить в фоне»
 const MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
 const plat = { win32: 'windows', darwin: 'osx', linux: 'linux' }[process.platform];
 const exe = process.platform === 'win32' ? 'java.exe' : 'java';
@@ -155,11 +158,28 @@ async function probe(p) {
     major: version.startsWith('1.') ? +version.split('.')[1] : parseInt(version) };
 }
 let javaCache;
-async function findJava(force) {
-  if (javaCache && !force) return javaCache;
+let javaBusy = null;
+async function scanJava() {
   const found = new Map();
   await pool(await javaCandidates(), 4, async p => { const r = await probe(p); if (r.version && !found.has(r.home)) found.set(r.home, r); });
-  return (javaCache = [...found.values()].sort((a, b) => b.major - a.major));
+  javaCache = [...found.values()].sort((a, b) => b.major - a.major);
+  diskCache.write('java.json', javaCache).catch(() => {}); return javaCache;
+}
+// Опрос каждой Java запускает процесс, это медленно. Список прошлого запуска отдаём сразу (пути проверяем), а реальный опрос идёт в фоне.
+async function findJava(force) {
+  if (javaCache && !force) return javaCache;
+  if (!force) {
+    const d = await diskCache.read('java.json');
+    if (d && Array.isArray(d.data) && d.data.length) {
+      const ok = []; for (const j of d.data) if (j && j.path && await fs.promises.access(j.path).then(() => true, () => false)) ok.push(j);
+      if (ok.length) {
+        javaCache = ok;
+        javaBusy ??= scanJava().then(l => { if (l.map(j => j.path).join('|') !== ok.map(j => j.path).join('|')) win?.webContents.send('java:update', l); }).catch(() => {}).finally(() => { javaBusy = null; });
+        return ok;
+      }
+    }
+  }
+  return scanJava();
 }
 // точное совпадение версии, иначе ближайшая более новая
 const pickJava = (list, need) => list.filter(j => j.major >= need)
@@ -253,7 +273,7 @@ const gameStopped = () => {
 
 /* ---------- Запуск ---------- */
 const running = new Map(); // pid сборки -> процесс игры
-const { GameConsole, tailLines, sanitize, uploadMclogs } = require('./game-console'), compat = require('./compat-check');
+const { GameConsole, tailLines, sanitize, uploadMclogs } = require('./game-console');
 const con = new GameConsole({ emit: b => win?.webContents.send('con:lines', b) }), stopping = new Set(); // stopping: игры, остановленные кнопкой лаунчера (не крэш)
 const sendRunning = () => { win?.webContents.send('running', [...running.keys()]); if (tray) { try { tray.setContextMenu(trayMenu()); } catch {} } };
 /* ---------- Запущенные игры переживают лаунчер: список процессов хранится в running.json и подхватывается при следующем запуске ---------- */
@@ -437,11 +457,18 @@ ipcMain.handle('net:check', async () => {
   }));
 });
 // Все версии из манифеста Mojang: release, snapshot, old_beta, old_alpha (новые сверху). Какие показывать — решают настройки
-let verCache = null;
+let verCache = null, verBusy = null;
+async function refreshVersions() {
+  const v = (await getJson(MANIFEST)).versions.filter(x => x && typeof x.id === 'string' && ['release', 'snapshot', 'old_beta', 'old_alpha'].includes(x.type)).map(x => ({ id: x.id, type: x.type, time: x.releaseTime || x.time || '' }));
+  verCache = { t: Date.now(), v }; diskCache.write('versions.json', v).catch(() => {}); return v;
+}
+// Свежий список (до 10 минут) отдаём из памяти. Старый список с прошлого запуска отдаём сразу, а обновляем в фоне и сообщаем окну.
 ipcMain.handle('versions', async () => {
   if (verCache && verCache.t > Date.now() - 6e5) return verCache.v;
-  const v = (await getJson(MANIFEST)).versions.filter(x => x && typeof x.id === 'string' && ['release', 'snapshot', 'old_beta', 'old_alpha'].includes(x.type)).map(x => ({ id: x.id, type: x.type, time: x.releaseTime || x.time || '' }));
-  verCache = { t: Date.now(), v }; return v;
+  if (!verCache) { const d = await diskCache.read('versions.json'); if (d && Array.isArray(d.data) && d.data.length) verCache = { t: d.mtime, v: d.data }; }
+  if (!verCache) return refreshVersions(); // самый первый запуск: ждём сеть
+  if (verCache.t <= Date.now() - 6e5 && !verBusy) verBusy = refreshVersions().then(v => win?.webContents.send('versions:update', v)).catch(() => {}).finally(() => { verBusy = null; });
+  return verCache.v;
 });
 ipcMain.handle('ui:zoom', (_, pct) => { const f = Math.min(2, Math.max(0.5, (+pct || 100) / 100)); win?.webContents.setZoomFactor(f); return f; });
 ipcMain.handle('launch', async (_, o) => {
@@ -509,15 +536,19 @@ ipcMain.handle('java:add', async () => {
 // Иконки загрузчиков берём из публичного API Modrinth (SVG, красятся в цвет темы), копию кэшируем
 ipcMain.handle('icons', async () => {
   const f = path.join(ROOT, 'loader-icons.json');
-  try {
+  const load = async () => {
     const r = await fetch('https://api.modrinth.com/v2/tag/loader', { headers: { 'User-Agent': UA() } });
     if (!r.ok) throw 0;
     const names = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' }, out = {};
     for (const l of await r.json()) if (names[l.name] && /^\s*<svg/i.test(l.icon))
-      out[names[l.name]] = l.icon.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*')/gi, '');
-    if (Object.keys(out).length) { fs.mkdirSync(ROOT, { recursive: true }); fs.writeFileSync(f, JSON.stringify(out)); return out; }
-  } catch {}
-  try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; }
+      out[names[l.name]] = l.icon.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+\s*=\s*(\"[^\"]*\"|'[^']*')/gi, '');
+    if (!Object.keys(out).length) throw 0;
+    await require('./fast-io').writeFileAtomic(f, JSON.stringify(out)); return out;
+  };
+  let old = null, age = Infinity;
+  try { const [t, st] = await Promise.all([fs.promises.readFile(f, 'utf8'), fs.promises.stat(f)]); old = JSON.parse(t); age = Date.now() - st.mtimeMs; } catch {}
+  if (old && Object.keys(old).length) { if (age > 864e5) load().catch(() => {}); return old; } // иконки меняются редко: показываем сохранённые, обновляем раз в сутки
+  try { return await load(); } catch { return {}; }
 });
 ipcMain.handle('locale', () => app.getLocale());
 ipcMain.handle('cfg:get', () => { try { return JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { return {}; } });
@@ -626,7 +657,7 @@ async function elyOAuth() {
   const verifier = crypto.randomBytes(32).toString('base64url'), challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
   const code = await new Promise((resolve, reject) => {
     let timer;
-    const srv = http.createServer((req, res) => {
+    const srv = require('http').createServer((req, res) => {
       const u = new URL(req.url, redirect);
       if (u.pathname !== '/callback') { res.writeHead(404); res.end(); return; }
       const c = u.searchParams.get('state') === state ? u.searchParams.get('code') : null;
@@ -824,9 +855,9 @@ const instCache = new Map();
 // Какие проекты Modrinth уже лежат в папке сборки (по хешу файлов, включая выключенные .disabled): projectId → имя файла
 async function installedProjects(pid, kind) {
   const d = kdir(pid, kind), re = kind === 'mods' ? /\.jar(\.disabled)?$/i : /\.zip$/i; let names = [];
-  try { names = fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isFile() && re.test(e.name)).map(e => e.name); } catch { return new Map(); }
+  names = await listFiles(d, re);
   if (!names.length) return new Map();
-  const hs = names.map(n => ({ n, h: sha1(path.join(d, n)) })), sig = pid + '|' + kind + '|' + hs.map(x => x.h + x.n).join('|');
+  const hv = await hashStore.many(names.map(n => path.join(d, n))), hs = names.map((n, i) => ({ n, h: hv[i] })).filter(x => x.h), sig = pid + '|' + kind + '|' + hs.map(x => x.h + x.n).join('|');
   const c = instCache.get(sig); if (c && c.t > Date.now() - 3e5) return c.v;
   const out = new Map();
   try {
@@ -931,8 +962,9 @@ ipcMain.handle('mrpack:export', async (_, pid, meta, worlds) => {
   const base = inst(pid);
   const r = await dialog.showSaveDialog(win, { defaultPath: String(meta.n || 'pack').replace(/[^\w.-]+/g, '_') + '.mrpack', filters: [{ name: 'Modrinth modpack', extensions: ['mrpack'] }] });
   if (r.canceled) return null;
-  const lst = (k, re) => { try { return fs.readdirSync(path.join(base, k), { withFileTypes: true }).filter(e => e.isFile() && re.test(e.name)).map(e => k + '/' + e.name); } catch { return []; } };
-  const hs = [...lst('mods', /\.jar$/i), ...lst('resourcepacks', /\.zip$/i), ...lst('shaderpacks', /\.zip$/i)].map(rel => ({ rel, h: sha1(path.join(base, rel)) }));
+  const lst = async (k, re) => (await listFiles(path.join(base, k), re)).map(n => k + '/' + n);
+  const rels = [...await lst('mods', /\.jar$/i), ...await lst('resourcepacks', /\.zip$/i), ...await lst('shaderpacks', /\.zip$/i)], hv = await hashStore.many(rels.map(rel => path.join(base, rel)));
+  const hs = rels.map((rel, i) => ({ rel, h: hv[i] })).filter(x => x.h);
   const known = hs.length ? await mr('/version_files', { method: 'POST', body: JSON.stringify({ hashes: hs.map(x => x.h), algorithm: 'sha1' }) }) : {};
   const files = [], over = [];
   for (const x of hs) {
@@ -983,16 +1015,15 @@ ipcMain.handle('mr:modpack', async (_, { projectId, versionId, pid }) => {
     endInstall(pid, true, ins.existed); op.end(); return out;
   } catch (e) { endInstall(pid, false, ins.existed); op.end(e); throw e; }
 });
-const hashMemo = new Map(), idCache = new Map();
-const sha1 = f => { const st = fs.statSync(f), k = f + st.size + st.mtimeMs; if (!hashMemo.has(k)) hashMemo.set(k, crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex')); return hashMemo.get(k); };
+const idCache = new Map();
 // Опознаёт файлы по хешу. Статус каждого файла:
 //   update  — есть новая версия;  latest — уже последняя;  nover — на Modrinth есть, но нет версии под эту игру/загрузчик;
 //   unknown — файла нет на Modrinth (проверить нельзя);  error — не удалось связаться с Modrinth;  known — опознан (обновления для этого типа не проверяются)
 ipcMain.handle('mr:identify', async (_, pid, kind, mc, loader) => {
   const d = kdir(pid, kind), re = kind === 'mods' ? /\.jar(\.disabled)?$/i : /\.zip$/i; let names = [];
-  try { names = fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isFile() && re.test(e.name)).map(e => e.name); } catch { return []; }
+  names = await listFiles(d, re);
   if (!names.length) return [];
-  const hs = names.map(n => ({ n, h: sha1(path.join(d, n)) })), sig = [pid, kind, mc, loader, ...hs.map(x => x.h + x.n)].join('|');
+  const hv = await hashStore.many(names.map(n => path.join(d, n))), hs = names.map((n, i) => ({ n, h: hv[i] })).filter(x => x.h), sig = [pid, kind, mc, loader, ...hs.map(x => x.h + x.n)].join('|');
   const c = idCache.get(sig); if (c && c.t > Date.now() - 6e5) return c.v;
   const hashes = hs.map(x => x.h);
   const cur = await mr('/version_files', { method: 'POST', body: JSON.stringify({ hashes, algorithm: 'sha1' }) });
@@ -1177,20 +1208,24 @@ function cleanupIncomplete() {
 const KIND = { mods: 'mods', resourcepacks: 'resourcepacks', shaderpacks: 'shaderpacks', worlds: 'saves', screenshots: 'screenshots' };
 const kdir = (pid, k) => { if (!KIND[k]) throw new Error('bad kind'); return path.join(inst(pid), KIND[k]); };
 /* Проверка совместимости модов сборки: зависимости, версии, дубликаты, конфликты */
-ipcMain.handle('compat:check', (_, pid, o) => compat.analyze({ dir: kdir(pid, 'mods'), mc: String(o?.mc || ''), loader: String(o?.loader || 'Vanilla'), lv: o?.lv ? String(o.lv) : '' }));
+ipcMain.handle('compat:check', (_, pid, o) => require('./compat-check').analyze({ dir: kdir(pid, 'mods'), mc: String(o?.mc || ''), loader: String(o?.loader || 'Vanilla'), lv: o?.lv ? String(o.lv) : '' }));
 const safe = n => { if (n !== path.basename(n) || /^\.+$/.test(n)) throw new Error('bad name'); return n; };
-ipcMain.handle('inst:list', (_, pid, k) => {
-  const d = kdir(pid, k); let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return []; }
-  const out = [];
-  for (const e of es) {
-    const f = path.join(d, e.name), n = e.name, dir = e.isDirectory(); let st; try { st = fs.statSync(f); } catch { continue; }
-    if (k === 'mods' && !/\.jar(\.disabled)?$/i.test(n)) continue;
-    if (k === 'worlds' && !dir) continue;
-    if ((k === 'resourcepacks' || k === 'shaderpacks') && !dir && !/\.zip$/i.test(n)) continue;
-    if (k === 'screenshots' && !/\.(png|jpe?g)$/i.test(n)) continue;
-    out.push({ name: n, label: n.replace(/\.disabled$/i, ''), disabled: /\.disabled$/i.test(n), size: dir ? null : st.size, mtime: st.mtimeMs, url: k === 'screenshots' ? pathToFileURL(f).href : undefined, icon: k === 'worlds' && fs.existsSync(path.join(f, 'icon.png')) ? pathToFileURL(path.join(f, 'icon.png')).href : undefined });
-  }
-  return out.sort((a, b) => k === 'screenshots' ? b.mtime - a.mtime : a.label.localeCompare(b.label));
+ipcMain.handle('inst:list', async (_, pid, k) => {
+  const d = kdir(pid, k), fsp = fs.promises; let es = []; try { es = await fsp.readdir(d, { withFileTypes: true }); } catch { return []; }
+  const keep = es.filter(e => {
+    const n = e.name, dir = e.isDirectory();
+    if (k === 'mods') return /\.jar(\.disabled)?$/i.test(n);
+    if (k === 'worlds') return dir;
+    if (k === 'resourcepacks' || k === 'shaderpacks') return dir || /\.zip$/i.test(n);
+    if (k === 'screenshots') return /\.(png|jpe?g)$/i.test(n);
+    return true;
+  });
+  const rows = await mapLimit(keep, 16, async e => {
+    const f = path.join(d, e.name), n = e.name; let st; try { st = await fsp.stat(f); } catch { return null; }
+    const dir = st.isDirectory(), ico = k === 'worlds' ? path.join(f, 'icon.png') : null;
+    return { name: n, label: n.replace(/\.disabled$/i, ''), disabled: /\.disabled$/i.test(n), size: dir ? null : st.size, mtime: st.mtimeMs, url: k === 'screenshots' ? pathToFileURL(f).href : undefined, icon: ico && await fsp.access(ico).then(() => true, () => false) ? pathToFileURL(ico).href : undefined };
+  });
+  return rows.filter(Boolean).sort((a, b) => k === 'screenshots' ? b.mtime - a.mtime : a.label.localeCompare(b.label));
 });
 ipcMain.handle('inst:add', async (_, pid, k) => {
   const ext = { mods: ['jar'], resourcepacks: ['zip'], shaderpacks: ['zip'] }[k]; if (!ext) return 0;
@@ -1207,12 +1242,14 @@ ipcMain.handle('inst:delete', (_, pid, files) => {
   if (files) fs.rmSync(inst(pid), { recursive: true, force: true });
 });
 
-ipcMain.handle('inst:counts', (_, pid) => {
-  const cnt = (k, f) => { try { return fs.readdirSync(kdir(pid, k), { withFileTypes: true }).filter(f).length; } catch { return 0; } };
-  const file = re => e => e.isFile() && re.test(e.name);
-  let servers = 0; try { servers = srvView(srvLoad(pid)).length; } catch {}
-  return { mods: cnt('mods', file(/\.jar(\.disabled)?$/i)), resourcepacks: cnt('resourcepacks', e => e.isDirectory() || /\.zip$/i.test(e.name)),
-    shaderpacks: cnt('shaderpacks', e => e.isDirectory() || /\.zip$/i.test(e.name)), worlds: cnt('worlds', e => e.isDirectory()), servers, screenshots: cnt('screenshots', file(/\.(png|jpe?g)$/i)) };
+ipcMain.handle('inst:counts', async (_, pid) => {
+  const cnt = async (k, f) => { try { return (await fs.promises.readdir(kdir(pid, k), { withFileTypes: true })).filter(f).length; } catch { return 0; } };
+  const file = re => e => e.isFile() && re.test(e.name), pack = e => e.isDirectory() || /\.zip$/i.test(e.name);
+  const [mods, resourcepacks, shaderpacks, worlds, screenshots, servers] = await Promise.all([
+    cnt('mods', file(/\.jar(\.disabled)?$/i)), cnt('resourcepacks', pack), cnt('shaderpacks', pack), cnt('worlds', e => e.isDirectory()), cnt('screenshots', file(/\.(png|jpe?g)$/i)),
+    fs.promises.readFile(srvFile(pid)).then(b => srvView(Object.assign({ servers: { t: 9, v: { t: 10, a: [] } } }, nbtRead(b))).length).catch(() => 0)
+  ]);
+  return { mods, resourcepacks, shaderpacks, worlds, servers, screenshots };
 });
 
 /* ---------- servers.dat (несжатый NBT) ---------- */
@@ -1301,7 +1338,7 @@ ipcMain.handle('rpc:set', (_, a) => {
   if (rpc.want) rpcConnect();
   rpcApply();
 });
-app.on('before-quit', () => { quitting = true; rpc.sock?.destroy(); tray?.destroy(); tray = null; });
+app.on('before-quit', () => { quitting = true; rpc.sock?.destroy(); tray?.destroy(); tray = null; hashStore.close(); });
 app.on('activate', () => { if (hiddenToTray) showFromTray(); });
 
 /* ---------- Ярлык сборки и автозапуск ---------- */
@@ -1330,25 +1367,34 @@ ipcMain.handle('shortcut:create', (_, pid, name, img) => {
 });
 
 /* ---------- Автообновление через GitHub Releases ---------- */
-let autoUpdater = null; try { autoUpdater = require('electron-updater').autoUpdater; } catch {}
+let autoUpdater = null, updaterReady = false;
+// electron-updater тяжёлый: подключаем при первой проверке обновлений, а не при старте
+function getUpdater() {
+  if (!app.isPackaged) return null;
+  if (!autoUpdater) { try { autoUpdater = require('electron-updater').autoUpdater; } catch { return null; } }
+  if (!updaterReady) {
+    updaterReady = true; const u = autoUpdater;
+    u.autoDownload = false; u.autoInstallOnAppQuit = true;
+    u.on('update-available', i => updSend({ state: 'available', version: i.version }));
+    u.on('update-not-available', () => updSend({ state: 'none' }));
+    u.on('download-progress', p => updSend({ state: 'downloading', percent: Math.round(p.percent) }));
+    u.on('update-downloaded', i => updSend({ state: 'downloaded', version: i.version }));
+    u.on('error', e => updSend({ state: 'error', message: String(e?.message || e).slice(0, 160) }));
+  }
+  return autoUpdater;
+}
 const updSend = o => win?.webContents.send('upd', o);
 function setupUpdater() {
-  if (!autoUpdater || !app.isPackaged) return;
-  autoUpdater.autoDownload = false; autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('update-available', i => updSend({ state: 'available', version: i.version }));
-  autoUpdater.on('update-not-available', () => updSend({ state: 'none' }));
-  autoUpdater.on('download-progress', p => updSend({ state: 'downloading', percent: Math.round(p.percent) }));
-  autoUpdater.on('update-downloaded', i => updSend({ state: 'downloaded', version: i.version }));
-  autoUpdater.on('error', e => updSend({ state: 'error', message: String(e?.message || e).slice(0, 160) }));
-  setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 5000);
+  if (!app.isPackaged) return;
+  setTimeout(() => getUpdater()?.checkForUpdates().catch(() => {}), 5000);
 }
 ipcMain.handle('app:version', () => ({ version: app.getVersion(), packaged: app.isPackaged }));
 ipcMain.handle('upd:check', async () => {
-  if (!autoUpdater || !app.isPackaged) return { state: 'dev' };
-  try { await autoUpdater.checkForUpdates(); return { state: 'checking' }; } catch (e) { return { state: 'error', message: String(e.message).slice(0, 160) }; }
+  const u = getUpdater(); if (!u) return { state: 'dev' };
+  try { await u.checkForUpdates(); return { state: 'checking' }; } catch (e) { return { state: 'error', message: String(e.message).slice(0, 160) }; }
 });
-ipcMain.handle('upd:download', () => { autoUpdater?.downloadUpdate().catch(e => updSend({ state: 'error', message: String(e.message).slice(0, 160) })); });
-ipcMain.handle('upd:install', () => autoUpdater?.quitAndInstall());
+ipcMain.handle('upd:download', () => { getUpdater()?.downloadUpdate().catch(e => updSend({ state: 'error', message: String(e.message).slice(0, 160) })); });
+ipcMain.handle('upd:install', () => getUpdater()?.quitAndInstall());
 
 // Окно показывает только нашу страницу: новые окна, переходы по ссылкам и запросы разрешений (камера, микрофон…) запрещены
 function hardenWindow(w) {

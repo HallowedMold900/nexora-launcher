@@ -9,7 +9,7 @@ const check = (name, cond, extra) => { if (cond) { pass++; console.log('PASS ' +
 // ---------- подставной electron ----------
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-main-'));
 const sent = [], handlers = {}, reqs = [], trays = [];
-let readyCb = null, quits = 0, updateMode = 'ok';
+let readyCb = null, quits = 0, updateMode = 'ok', verManifest = null;
 const win = { hidden: false, skip: null, shows: 0, hides: 0,
   webContents: { send: (ch, o) => sent.push([ch, o]), setWindowOpenHandler(f) { this.openHandler = f; }, on(ev, f) { (this.hs = this.hs || {})[ev] = f; }, getURL: () => 'file:///app/renderer/index.html' },
   hide() { this.hidden = true; this.hides++; }, show() { this.hidden = false; this.shows++; }, focus() {}, isDestroyed: () => false, isMinimized: () => false, restore() {},
@@ -63,6 +63,7 @@ const json = (o, status = 200) => ({ ok: status < 400, status, json: async () =>
 function mockFetch(url, o) {
   reqs.push({ url, method: o.method || 'GET', ua: o.headers && o.headers['User-Agent'], body: o.body });
   const u = new URL(url);
+  if (u.hostname === 'piston-meta.mojang.com' && u.pathname.endsWith('version_manifest_v2.json')) return Promise.resolve(verManifest ? json(verManifest) : json({}, 500));
   if (u.hostname === 'launchermeta.mojang.com' && u.pathname.endsWith('/all.json')) return Promise.resolve(mojangDown ? json({}, 500) : json(RT_INDEX));
   if (u.hostname === 'piston-data.mojang.com') return Promise.resolve(u.pathname.endsWith('/manifest.json') ? json(RT_MANIFEST) : RT_FILES[u.pathname] ? bodyResp(RT_FILES[u.pathname]) : json({}, 404));
   if (u.hostname === 'cdn.modrinth.com' && failCdn) return Promise.resolve(json({}, 503));
@@ -84,7 +85,7 @@ function mockFetch(url, o) {
 
 (async () => {
   // main.js + тестовый экспорт внутренностей
-  const src = fs.readFileSync(path.join(PROJ, 'main.js'), 'utf8') + '\nmodule.exports.__t = { taskCtx, download, inflight, resumable, inst, beginInstall, endInstall, cleanupIncomplete, dropRt: () => { rtCache = null; }, dm, procMem, sendStats, started, zipWrite, hideToTray, showFromTray, gameStarted, gameStopped, running, kdir, accStore, tray: () => tray, hidden: () => hiddenToTray };\n';
+  const src = fs.readFileSync(path.join(PROJ, 'main.js'), 'utf8') + '\nmodule.exports.__t = { dropVer: () => { verCache = null; }, dropJava: () => { javaCache = undefined; }, hashStore, taskCtx, download, inflight, resumable, inst, beginInstall, endInstall, cleanupIncomplete, dropRt: () => { rtCache = null; }, dm, procMem, sendStats, started, zipWrite, hideToTray, showFromTray, gameStarted, gameStopped, running, kdir, accStore, tray: () => tray, hidden: () => hiddenToTray };\n';
   const f = path.join(PROJ, '.main.test.js'); fs.writeFileSync(f, src);
   let T;
   try { T = require(f).__t; } finally { fs.rmSync(f, { force: true }); }
@@ -387,6 +388,51 @@ function mockFetch(url, o) {
   check('окно: редиректы и webview запрещены', ev2.p && ev3.p);
   let granted = 'не вызван'; permHandler({}, 'media', v => { granted = v; });
   check('окно: запросы разрешений (камера, микрофон и т.п.) отклоняются', granted === false && permCheck() === false);
+
+  // ===== Скорость запуска: списки без блокировки, кэш на диске, фоновое обновление =====
+  {
+    const cache = path.join(tmp, '.nexora', 'cache'), sleep = ms => new Promise(r => setTimeout(r, ms));
+    const d = T.inst('perf1'), kd = k => T.kdir('perf1', k); const mk = (k, n, c = 'x') => { fs.mkdirSync(kd(k), { recursive: true }); fs.writeFileSync(path.join(kd(k), n), c); };
+    mk('mods', 'b.jar'); mk('mods', 'a.jar.disabled'); mk('mods', 'notes.txt'); mk('resourcepacks', 'p.zip'); mk('shaderpacks', 's.zip'); mk('screenshots', 'old.png');
+    fs.mkdirSync(path.join(kd('worlds'), 'W1'), { recursive: true }); fs.writeFileSync(path.join(kd('worlds'), 'W1', 'icon.png'), 'i'); fs.mkdirSync(path.join(kd('worlds'), 'W2'), { recursive: true });
+    fs.writeFileSync(path.join(kd('screenshots'), 'new.png'), 'n'); fs.utimesSync(path.join(kd('screenshots'), 'old.png'), new Date(1e9), new Date(1e9));
+    const lm = await H('inst:list', 'perf1', 'mods');
+    check('inst:list (async): только моды, по алфавиту, флаг disabled', lm.map(x => x.name).join() === 'a.jar.disabled,b.jar' && lm[0].disabled === true && lm[1].disabled === false, lm);
+    const lw = await H('inst:list', 'perf1', 'worlds');
+    check('inst:list: миры, иконка только у мира с icon.png', lw.length === 2 && !!lw.find(x => x.name === 'W1').icon && !lw.find(x => x.name === 'W2').icon);
+    const ls = await H('inst:list', 'perf1', 'screenshots');
+    check('inst:list: скриншоты от новых к старым, с адресом файла', ls.map(x => x.name).join() === 'new.png,old.png' && ls[0].url.startsWith('file:'), ls);
+    check('inst:list: нет папки — пустой список', (await H('inst:list', 'perf-none', 'mods')).length === 0);
+    const cn = await H('inst:counts', 'perf1');
+    check('inst:counts (async): счётчики по типам', cn.mods === 2 && cn.resourcepacks === 1 && cn.shaderpacks === 1 && cn.worlds === 2 && cn.screenshots === 2 && cn.servers === 0, cn);
+    const cn0 = await H('inst:counts', 'perf-none'); check('inst:counts: нет сборки — нули', cn0.mods === 0 && cn0.worlds === 0 && cn0.servers === 0);
+
+    // версии: кэш на диске, показ старого списка сразу, фоновое обновление
+    T.dropVer(); fs.rmSync(path.join(cache, 'versions.json'), { force: true });
+    verManifest = { versions: [{ id: '1.21', type: 'release', releaseTime: 't' }, { id: '24w01a', type: 'snapshot', releaseTime: 't' }, { id: 'x', type: 'weird' }] };
+    const v1 = await H('versions'); await sleep(80); check('versions: первый запуск ждёт сеть и пишет кэш на диск', v1.length === 2 && fs.existsSync(path.join(cache, 'versions.json')), [v1, fs.existsSync(path.join(cache, 'versions.json'))]);
+    T.dropVer(); verManifest = null; const nreq = reqs.length; const v2 = await H('versions');
+    check('versions: после «перезапуска» список берётся с диска, сеть не нужна', v2.length === 2 && reqs.length === nreq, v2);
+    T.dropVer(); fs.utimesSync(path.join(cache, 'versions.json'), new Date(1e9), new Date(1e9)); verManifest = { versions: [{ id: '1.22', type: 'release' }] }; sent.length = 0;
+    const v3 = await H('versions'); check('versions: устаревший кэш отдаётся сразу', v3.map(x => x.id).join() === '1.21,24w01a', v3);
+    await sleep(80); const upd = sent.find(([c]) => c === 'versions:update');
+    check('versions: после фонового обновления окну приходит versions:update', !!upd && upd[1].map(x => x.id).join() === '1.22', upd);
+    T.dropVer(); verManifest = null; fs.rmSync(path.join(cache, 'versions.json')); let failed = false; try { await H('versions'); } catch { failed = true; }
+    check('versions: нет кэша и нет сети — ошибка, как раньше', failed);
+
+    // Java: список прошлого запуска сразу (несуществующие пути отбрасываются), реальный опрос — в фоне
+    const real = { path: process.execPath, home: path.dirname(process.execPath), version: '21.0.1', vendor: 'T', arch: 'x64', major: 21 }, gone = { ...real, path: path.join(tmp, 'gone', 'java'), major: 8 };
+    fs.mkdirSync(cache, { recursive: true }); fs.writeFileSync(path.join(cache, 'java.json'), JSON.stringify([real, gone])); T.dropJava();
+    const jl = await H('java:list'); check('java:list: берётся с диска, пропавшая Java отброшена', jl.length === 1 && jl[0].path === process.execPath, jl);
+    const jl2 = await H('java:list'); check('java:list: повторный вызов из памяти', jl2.length === 1);
+    await sleep(600); // фоновый опрос не должен висеть в следующих проверках
+
+    // хэши: кэш на диске
+    const hs = T.hashStore, f1 = path.join(kd('mods'), 'b.jar'); await hs.flush().catch(() => {});
+    const h1 = await hs.get(f1); const h2 = await hs.get(f1); await hs.flush();
+    check('хэш-кэш: повторный расчёт берётся из кэша и сохраняется на диск', h1 === h2 && h1 === sha1('x') && fs.existsSync(path.join(cache, 'hashes.json')) && JSON.parse(fs.readFileSync(path.join(cache, 'hashes.json'), 'utf8')).v === 1);
+  }
+
   console.log('\nИТОГ: ' + pass + ' прошло, ' + fail + ' не прошло');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('СБОЙ СТЕНДА', e); fs.rmSync(path.join(PROJ, '.main.test.js'), { force: true }); process.exit(2); });

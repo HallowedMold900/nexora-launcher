@@ -98,3 +98,13 @@ html.has-bg .dlg .card .card, html.has-bg #tabBody { background: color-mix(in sr
 .presets { grid-template-columns: repeat(auto-fill, minmax(min(104px, 100%), 1fr)); }
 .pr { min-width: 0; }
 .pr span:not(.dots) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Скелетоны загрузки ---------- */
+@keyframes skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.skel, .skrow i, .skrow b, .skrow s { background: linear-gradient(90deg, var(--sc-high) 25%, var(--sc-highest) 50%, var(--sc-high) 75%) 0 0 / 200% 100%; animation: skel 1.4s linear infinite; }
+select.skel { color: transparent; pointer-events: none; }
+.skrow { display: grid; grid-template-columns: 40px minmax(0, 1fr) 72px; gap: 12px; align-items: center; padding: 10px 4px; }
+.skrow i, .skrow b, .skrow s { display: block; height: 14px; border-radius: calc(8px*var(--rk,1)); }
+.skrow i { height: 36px; width: 36px; border-radius: calc(10px*var(--rk,1)); }
+.skrow b { width: min(62%, 340px); }
+@media (prefers-reduced-motion: reduce) { .skel, .skrow i, .skrow b, .skrow s { animation: none; } }

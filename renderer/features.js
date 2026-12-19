@@ -307,7 +307,10 @@ const Feat = (() => {
     },
     theme() { applyUI(); renderPresets(); }, // вызывается, когда акцент и AMOLED уже прочитаны из настроек
     data() { return { ...UI }; },
-    compatOpen, preLaunch, conOpen
+    compatOpen, preLaunch, conOpen,
+    /* Скелетоны: мерцающие заглушки на время загрузки данных */
+    busy(sels, on) { for (const q of sels) { const e = $(q); if (e) { e.toggleAttribute('aria-busy', on); e.classList.toggle('skel', on); } } },
+    skelRows(el, n = 6) { if (el) el.innerHTML = Array.from({ length: n }, () => '<div class="skrow" aria-hidden="true"><i></i><b></b><s></s></div>').join(''); }
   };
 })();
 
