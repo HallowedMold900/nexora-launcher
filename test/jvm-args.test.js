@@ -36,3 +36,12 @@ test('нулевые байты отбрасываются, число и дли
   assert.equal(splitArgs(Array.from({ length: 500 }, (_, i) => '-D' + i).join(' ')).length, 200);
   assert.equal(splitArgs('-D' + 'x'.repeat(10000))[0].length, 4096);
 });
+
+test('ignoreClientJar: имя ванильного jar добавляется в -DignoreList (крэш Forge «Modules minecraft and _1._20._1 export package»)', () => {
+  const { ignoreClientJar } = require('../jvm-args');
+  const forge = '-DignoreList=bootstraplauncher,securejarhandler,asm,fmlcore,forge-,1.20.1-forge-47.3.1.jar';
+  assert.equal(ignoreClientJar(forge, '1.20.1.jar'), forge + ',1.20.1.jar');
+  assert.equal(ignoreClientJar(forge + ',1.20.1.jar', '1.20.1.jar'), forge + ',1.20.1.jar'); // не дублируем
+  for (const a of ['-Xmx2G', '-DlibraryDirectory=/x', '-DignoreListX=a', 'net.minecraftforge.bootstrap.Main']) assert.equal(ignoreClientJar(a, '1.20.1.jar'), a);
+  assert.equal(ignoreClientJar(forge, ''), forge); assert.equal(ignoreClientJar(undefined, 'x.jar'), undefined);
+});

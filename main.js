@@ -28,7 +28,7 @@ let win;
 const UA = () => 'NexoraLauncher/' + app.getVersion();
 const { AsyncLocalStorage } = require('async_hooks');
 const { DownloadManager } = require('./download-manager');
-const { splitArgs } = require('./jvm-args');
+const { splitArgs, ignoreClientJar } = require('./jvm-args');
 const taskCtx = new AsyncLocalStorage(); // задача, в рамках которой идёт скачивание (для сообщений о повторных попытках)
 const dm = new DownloadManager({ emit: s => win?.webContents.send('dlq', s) });
 const getJson = async u => { const r = await fetchRetry(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); };
@@ -433,7 +433,7 @@ async function launchImpl({ lver, id, pid, name, nick, ram, jvm, loader, java: j
   const mem = Math.round(+ram); if (!(mem >= 256 && mem <= 1048576)) throw new Error('Некорректный объём памяти');
   const jvmArgs = legacy ? ['-Djava.library.path=${natives_directory}', '-cp', '${classpath}'] : flat(v.arguments.jvm); // старые версии не описывают JVM-аргументы
   const gameArgs = legacy ? String(v.minecraftArguments || '').split(/\s+/).filter(Boolean) : flat(v.arguments.game);
-  const args = [`-Xmx${mem}M`, ...agent, ...splitArgs(jvm), ...jvmArgs.map(fill), v.mainClass, ...gameArgs.map(fill), ...extra];
+  const args = [`-Xmx${mem}M`, ...agent, ...splitArgs(jvm), ...jvmArgs.map(fill).map(x => ignoreClientJar(x, path.basename(jar))), v.mainClass, ...gameArgs.map(fill), ...extra];
 
   return new Promise((resolve, reject) => {
     // detached: на Windows Node помещает обычных потомков в «задачу», которую система закрывает вместе с лаунчером, — игра закрывалась бы вместе с ним
