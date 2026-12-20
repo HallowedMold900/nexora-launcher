@@ -431,6 +431,11 @@ function mockFetch(url, o) {
     const hs = T.hashStore, f1 = path.join(kd('mods'), 'b.jar'); await hs.flush().catch(() => {});
     const h1 = await hs.get(f1); const h2 = await hs.get(f1); await hs.flush();
     check('хэш-кэш: повторный расчёт берётся из кэша и сохраняется на диск', h1 === h2 && h1 === sha1('x') && fs.existsSync(path.join(cache, 'hashes.json')) && JSON.parse(fs.readFileSync(path.join(cache, 'hashes.json'), 'utf8')).v === 1);
+    // удаление сборки: папка сборки удаляется целиком; запущенную сборку удалить нельзя
+    T.running.set('perf1', { kill() {} }); let denied = false; try { await H('inst:delete', 'perf1', true); } catch { denied = true; } T.running.clear();
+    check('inst:delete: запущенную сборку удалить нельзя, файлы целы', denied && fs.existsSync(d));
+    await H('inst:delete', 'perf1', true); check('inst:delete: папка сборки со всеми файлами удалена', !fs.existsSync(d));
+
   }
 
   console.log('\nИТОГ: ' + pass + ' прошло, ' + fail + ' не прошло');

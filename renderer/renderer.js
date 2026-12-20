@@ -353,9 +353,9 @@ function askConfirm(title,text,chk,yes){return new Promise(res=>{
 async function delProfile(i){
   const p=profiles[i];
   if(RUN.has(p.id)){snack("Сначала закройте игру");return}
-  const r=await askConfirm(tr("Удалить сборку:"),"«"+p.n+"»",tr("Удалить также файлы сборки (миры, моды, скриншоты)"));
-  if(!r)return;
-  try{await api.instDelete(p.id,r.files)}catch(e){snack(errText(e));return}
+  // Файлы сборки (миры, моды, скриншоты) удаляются всегда, поэтому в окне подтверждения прямо сказано, что будет удалено
+  if(!await askConfirm(tr("Удалить сборку:"),"«"+p.n+"». "+tr("Будут удалены и все файлы сборки: миры, моды, скриншоты. Отменить это нельзя.")))return;
+  try{await api.instDelete(p.id,true)}catch(e){snack(errText(e));return}
   profiles.splice(i,1);if(i<cur)cur--;if(cur>=profiles.length)cur=Math.max(0,profiles.length-1);
   persist();renderProfiles();renderHome();snack("Сборка удалена");
 }
