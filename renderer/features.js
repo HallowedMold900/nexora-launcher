@@ -3,7 +3,7 @@
    Скрипт подключается раньше renderer.js: глобалами оттуда ($, tr, snack, profiles, ACC_COL…) пользуется только внутри функций. */
 
 const FEAT_I18N = {
-  'Поиск': ['Search', 'Пошук'],
+  'Поиск': ['Search', 'Пошук'], 'Сборка для установки': ['Target profile', 'Збірка для встановлення'],
   'Будут удалены и все файлы сборки: миры, моды, скриншоты. Отменить это нельзя.': ['All files of this profile (worlds, mods, screenshots) will be deleted too. This cannot be undone.', 'Також буде видалено всі файли збірки: світи, моди, скриншоти. Це не можна скасувати.'], 'Консоль': ['Console', 'Консоль'], 'Консоль игры': ['Game console', 'Консоль гри'], 'Запуск': ['Session', 'Запуск'],
   'Все': ['All', 'Усі'], 'Инфо': ['Info', 'Інфо'], 'Предупреждения': ['Warnings', 'Попередження'], 'Ошибки': ['Errors', 'Помилки'],
   'Поиск по логу': ['Search the log', 'Пошук у логу'], 'Автопрокрутка': ['Auto-scroll', 'Автопрокрутка'], 'Вывод игры': ['Game output', 'Вивід гри'], 'Уровень сообщений': ['Message level', 'Рівень повідомлень'],
@@ -47,7 +47,62 @@ const FEAT_I18N = {
   'Сбросить': ['Reset', 'Скинути'], 'Не удалось выбрать картинку': ['Could not set the image', 'Не вдалося обрати картинку']
 };
 
+/* Причины крашей (идентификаторы из crash-explain.js): заголовок и что сделать */
+const CRASH = {
+  'vanilla-module': ['Конфликт ванильного клиента с Forge', 'Это ошибка запуска в лаунчере, а не в модах. Обновите лаунчер и запустите сборку снова.'],
+  'split-package': ['Два мода содержат одинаковый код', 'Модули {0} и {1} оба содержат пакет {2}. Удалите один из этих модов или обновите оба.'],
+  'oom': ['Игре не хватило памяти', 'Увеличьте выделенную память в настройках сборки (для модпаков обычно 4–8 ГБ) и закройте лишние программы.'],
+  'heap-too-big': ['Выделено слишком много памяти', 'Java не может выделить столько памяти. Уменьшите значение и проверьте, что установлена 64-битная Java.'],
+  'java-old': ['Нужна более новая Java', 'Игре или моду нужна Java {0}. Выберите её в настройках сборки или скачайте через помощник Java.'],
+  'bad-jvm-arg': ['Неверный аргумент JVM', 'Java не знает аргумент {0}. Уберите его из поля JVM-аргументов.'],
+  'dep-missing': ['Не хватает мода {1}', 'Мод {0} требует {1} ({2}). Установите его из каталога.'],
+  'dep-version': ['Неподходящая версия {1}', 'Мод {0} требует {1} версии {2}, а установлена {3}.'],
+  'duplicate': ['Один мод установлен дважды', 'Удалите лишнюю копию мода {0}. Файлы покажет проверка совместимости на вкладке «Моды».'],
+  'mixin': ['Мод не смог изменить код игры (Mixin)', 'Вероятный виновник: {0}. Обновите или выключите его: обычно это версия не для вашей игры или конфликт с другим модом.'],
+  'opengl': ['Проблема с видеодрайвером', 'Обновите драйвер видеокарты. На ноутбуке с двумя видеокартами назначьте для Java дискретную.'],
+  'native-crash': ['Сбой вне Java: драйвер или системная библиотека', 'Упала библиотека {0}. Обновите драйверы и отключите оверлеи (запись экрана, счётчик FPS).'],
+  'class-missing': ['Не хватает мода или библиотеки', 'Не найден класс {0}. Проверьте совместимость модов: вероятно, не установлена зависимость или мод от другой версии.'],
+  'mod-mismatch': ['Версии модов не подходят друг другу', 'Не найден метод или поле {0}. Обновите моды или откатите недавно обновлённый.']
+};
+Object.assign(FEAT_I18N, Object.fromEntries([
+  ['Конфликт ванильного клиента с Forge', 'The vanilla client conflicts with Forge', 'Конфлікт ванільного клієнта з Forge'],
+  ['Это ошибка запуска в лаунчере, а не в модах. Обновите лаунчер и запустите сборку снова.', 'This is a launcher bug, not a mod problem. Update the launcher and start the profile again.', 'Це помилка запуску в лаунчері, а не в модах. Оновіть лаунчер і запустіть збірку знову.'],
+  ['Два мода содержат одинаковый код', 'Two mods contain the same code', 'Два моди містять однаковий код'],
+  ['Модули {0} и {1} оба содержат пакет {2}. Удалите один из этих модов или обновите оба.', 'Modules {0} and {1} both contain the package {2}. Remove one of these mods or update both.', 'Модулі {0} і {1} обидва містять пакет {2}. Видаліть один із цих модів або оновіть обидва.'],
+  ['Игре не хватило памяти', 'The game ran out of memory', 'Грі забракло пам’яті'],
+  ['Увеличьте выделенную память в настройках сборки (для модпаков обычно 4–8 ГБ) и закройте лишние программы.', 'Give the profile more memory (modpacks usually need 4–8 GB) and close other programs.', 'Збільште виділену пам’ять у налаштуваннях збірки (для модпаків зазвичай 4–8 ГБ) і закрийте зайві програми.'],
+  ['Выделено слишком много памяти', 'Too much memory is allocated', 'Виділено забагато пам’яті'],
+  ['Java не может выделить столько памяти. Уменьшите значение и проверьте, что установлена 64-битная Java.', 'Java cannot reserve that much memory. Lower the value and make sure you use 64-bit Java.', 'Java не може виділити стільки пам’яті. Зменште значення та перевірте, що встановлена 64-бітна Java.'],
+  ['Нужна более новая Java', 'A newer Java is required', 'Потрібна новіша Java'],
+  ['Игре или моду нужна Java {0}. Выберите её в настройках сборки или скачайте через помощник Java.', 'The game or a mod needs Java {0}. Pick it in the profile settings or download it with the Java helper.', 'Грі або моду потрібна Java {0}. Виберіть її в налаштуваннях збірки або завантажте через помічник Java.'],
+  ['Неверный аргумент JVM', 'Invalid JVM argument', 'Неправильний аргумент JVM'],
+  ['Java не знает аргумент {0}. Уберите его из поля JVM-аргументов.', 'Java does not know the argument {0}. Remove it from the JVM arguments field.', 'Java не знає аргумент {0}. Приберіть його з поля JVM-аргументів.'],
+  ['Не хватает мода {1}', 'The mod {1} is missing', 'Бракує мода {1}'],
+  ['Мод {0} требует {1} ({2}). Установите его из каталога.', 'The mod {0} requires {1} ({2}). Install it from the catalog.', 'Мод {0} потребує {1} ({2}). Встановіть його з каталогу.'],
+  ['Неподходящая версия {1}', 'Wrong version of {1}', 'Невідповідна версія {1}'],
+  ['Мод {0} требует {1} версии {2}, а установлена {3}.', 'The mod {0} requires {1} {2}, but {3} is installed.', 'Мод {0} потребує {1} версії {2}, а встановлено {3}.'],
+  ['Один мод установлен дважды', 'A mod is installed twice', 'Один мод встановлено двічі'],
+  ['Удалите лишнюю копию мода {0}. Файлы покажет проверка совместимости на вкладке «Моды».', 'Remove the extra copy of the mod {0}. The compatibility check on the Mods tab shows the files.', 'Видаліть зайву копію мода {0}. Файли покаже перевірка сумісності на вкладці «Моди».'],
+  ['Мод не смог изменить код игры (Mixin)', 'A mod failed to patch the game (Mixin)', 'Мод не зміг змінити код гри (Mixin)'],
+  ['Вероятный виновник: {0}. Обновите или выключите его: обычно это версия не для вашей игры или конфликт с другим модом.', 'Likely culprit: {0}. Update or disable it: usually it is built for another game version or conflicts with another mod.', 'Ймовірний винуватець: {0}. Оновіть або вимкніть його: зазвичай це версія не для вашої гри або конфлікт з іншим модом.'],
+  ['Проблема с видеодрайвером', 'Graphics driver problem', 'Проблема з відеодрайвером'],
+  ['Обновите драйвер видеокарты. На ноутбуке с двумя видеокартами назначьте для Java дискретную.', 'Update your graphics driver. On a laptop with two GPUs, assign the dedicated one to Java.', 'Оновіть драйвер відеокарти. На ноутбуці з двома відеокартами призначте для Java дискретну.'],
+  ['Сбой вне Java: драйвер или системная библиотека', 'Crash outside Java: driver or system library', 'Збій поза Java: драйвер або системна бібліотека'],
+  ['Упала библиотека {0}. Обновите драйверы и отключите оверлеи (запись экрана, счётчик FPS).', 'The library {0} crashed. Update drivers and turn off overlays (screen recording, FPS counter).', 'Впала бібліотека {0}. Оновіть драйвери та вимкніть оверлеї (запис екрана, лічильник FPS).'],
+  ['Не хватает мода или библиотеки', 'A mod or library is missing', 'Бракує мода або бібліотеки'],
+  ['Не найден класс {0}. Проверьте совместимость модов: вероятно, не установлена зависимость или мод от другой версии.', 'Class {0} was not found. Check mod compatibility: probably a dependency is missing or a mod is for another version.', 'Не знайдено клас {0}. Перевірте сумісність модів: ймовірно, не встановлена залежність або мод від іншої версії.'],
+  ['Версии модов не подходят друг другу', 'Mod versions do not match', 'Версії модів не пасують одна одній'],
+  ['Не найден метод или поле {0}. Обновите моды или откатите недавно обновлённый.', 'Method or field {0} was not found. Update the mods or roll back the one you updated recently.', 'Не знайдено метод або поле {0}. Оновіть моди або відкотіть нещодавно оновлений.'],
+  ['Объяснить ошибку', 'Explain the error', 'Пояснити помилку'], ['Что случилось', 'What happened', 'Що сталося'],
+  ['Знакомых причин не найдено. Загрузите лог на mclo.gs и покажите ссылку тому, кто помогает.', 'No known cause found. Upload the log to mclo.gs and share the link with whoever is helping you.', 'Відомих причин не знайдено. Завантажте лог на mclo.gs і покажіть посилання тому, хто допомагає.'],
+  ['Обновление модов', 'Mod updates', 'Оновлення модів'], ['Выбрать все', 'Select all', 'Вибрати все'], ['Обновить выбранные ({0})', 'Update selected ({0})', 'Оновити вибрані ({0})'], ['Что изменилось в {0}', 'What changed in {0}', 'Що змінилося в {0}'], ['Автор не описал изменения.', 'The author did not describe the changes.', 'Автор не описав зміни.'],
+  ['Что нового', 'What’s new', 'Що нового'], ['Понятно', 'Got it', 'Зрозуміло'], ['Копируем сборку…', 'Copying the profile…', 'Копіюємо збірку…']
+].map(([k, en, uk]) => [k, [en, uk]])));
+
 /* ---------- Чистые функции (проверяются тестами) ---------- */
+function cmpVersion(a, b) { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0 ? -1 : 1; } return 0; }
+/* Записи, которые пользователь ещё не видел. Если прошлой версии нет (обновление со старого лаунчера) — только текущая. */
+const newsSince = (log, seen, current) => log.filter(e => cmpVersion(e.v, current) <= 0 && (seen ? cmpVersion(e.v, seen) > 0 : e.v === current));
 const RANK = { D: 0, I: 1, W: 2, E: 3 }, MINLV = { all: 0, I: 1, W: 2, E: 3 };
 const UI_DEF = { radius: 'default', font: 'roboto', motion: false, bgUrl: '', bgBlur: 12, bgDim: 45, css: '' };
 const clampN = (v, a, b, d) => { v = +v; return Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d; };
@@ -82,7 +137,7 @@ const Feat = (() => {
   const MAXL = 20000, ROWH = 20;
   const T = (k, ...a) => a.reduce((s, v, i) => s.split('{' + i + '}').join(v), tr(k));
   let UI = { ...UI_DEF };
-  const CON = { id: null, mode: 'live', lines: [], view: [], lv: 'all', q: '', auto: true, last: 0, nW: 0, nE: 0, sessions: [], raf: 0, prog: false, stick: false, link: '', crashed: false, running: 0 };
+  const CON = { id: null, mode: 'live', lines: [], view: [], lv: 'all', q: '', auto: true, last: 0, nW: 0, nE: 0, sessions: [], raf: 0, prog: false, stick: false, link: '', crashed: false, running: 0, tok: 0, crashId: null };
 
   /* ================= Консоль игры ================= */
   const match = l => levelVisible(l.lv, CON.lv) && (!CON.q || l.s.toLowerCase().includes(CON.q));
@@ -124,12 +179,31 @@ const Feat = (() => {
     const want = (CON.mode + ':' + CON.id); if (CON.id && [...$('#conSess').options].some(o => o.value === want)) $('#conSess').value = want;
   }
   async function conSelect(val) {
-    const i = val.indexOf(':'); CON.mode = val.slice(0, i); CON.id = val.slice(i + 1); reset(); $('#conSess').value = val; $('#conLink').hidden = true;
+    const i = val.indexOf(':'), tok = ++CON.tok; CON.mode = val.slice(0, i); CON.id = val.slice(i + 1); reset(); $('#conSess').value = val; $('#conLink').hidden = true; $('#conWhy').hidden = true;
     try {
-      if (CON.mode === 'live') { const s = await api.conGet(CON.id); if (s) addLines(s.lines); }
-      else { const r = await api.conLatest(CON.id); if (r && r.lines) addLines(r.lines); }
-    } catch (e) { snack(errText(e)); }
+      // быстрое переключение сборок: ответ устаревшего запроса не должен попасть в новый список
+      if (CON.mode === 'live') { const s = await api.conGet(CON.id); if (s && tok === CON.tok) addLines(s.lines); }
+      else { const r = await api.conLatest(CON.id); if (r && r.lines && tok === CON.tok) addLines(r.lines); }
+    } catch (e) { if (tok === CON.tok) snack(errText(e)); }
     sched(true); paint();
+    if (tok === CON.tok && CON.mode === 'live' && CON.crashId === CON.id) explainShow(true);
+  }
+  async function explainShow(auto) {
+    const box = $('#conWhy'), tok = CON.tok; if (!CON.id) return;
+    let res = []; try { res = await api.crashExplain({ id: CON.id, mode: CON.mode }) || []; } catch (e) { if (!auto) snack(errText(e)); return; }
+    if (tok !== CON.tok) return;
+    if (!res.length && auto) return;
+    box.hidden = false;
+    box.innerHTML = `<div class="whyhead"><strong>${esc(tr('Что случилось'))}</strong><button class="btn t" data-close>${esc(tr('Закрыть'))}</button></div>`
+      + (res.length ? res.map(r => { const [title, advice] = CRASH[r.id] || [r.id, '']; return `<div class="why"><b>${esc(T(title, ...r.args.map(a => a || '?')))}</b><p>${esc(T(advice, ...r.args.map(a => a || '?')))}</p></div>`; }).join('')
+        : `<p>${esc(tr('Знакомых причин не найдено. Загрузите лог на mclo.gs и покажите ссылку тому, кто помогает.'))}</p>`);
+    sched(true); // панель уменьшила область лога: снова прокручиваем к последней строке
+  }
+  async function onCrash(id, code) {
+    CON.crashId = id;
+    let res = []; try { res = await api.crashExplain({ id, mode: 'live' }) || []; } catch { /* останется обычная подсказка */ }
+    if (res.length && !document.querySelector('.dlg.on')) conOpen(); // причина понятна: сразу показываем объяснение
+    else snack(T('Игра закрылась с кодом {0}. Откройте консоль, чтобы разобраться.', code));
   }
   function defaultSession() {
     const run = typeof RUN !== 'undefined' ? [...RUN] : [], cp = typeof profiles !== 'undefined' && profiles[cur] ? profiles[cur].id : null, by = id => CON.sessions.find(s => s.id === id);
@@ -140,7 +214,7 @@ const Feat = (() => {
     CON.crashed = false; $('#conBtn').classList.remove('attn'); badge();
     $('#condlg').classList.add('on');
     try { await conList(); } catch (e) { snack(errText(e)); }
-    const v = defaultSession(); if (v) await conSelect(v); else { reset(); sched(true); paint(); }
+    const v = CON.crashId && CON.sessions.some(s => s.id === CON.crashId) ? 'live:' + CON.crashId : defaultSession(); if (v) await conSelect(v); else { reset(); sched(true); paint(); }
     $('#conView').focus();
   }
   function badge() {
@@ -174,6 +248,8 @@ const Feat = (() => {
     $('#conLoad').onclick = () => { if (CON.id) conSelect('file:' + CON.id); };
     $('#conFolder').onclick = () => { if (CON.id) api.conOpenLog(CON.id).catch(e => snack(errText(e))); };
     $('#conUp').onclick = conUpload;
+    $('#conExplain').onclick = () => explainShow(false);
+    $('#conWhy').onclick = e => { if (e.target.closest('[data-close]')) { $('#conWhy').hidden = true; if (CON.crashId === CON.id) CON.crashId = null; } };
     $('#conCopyUrl').onclick = async () => { try { await api.clipWrite(CON.link); snack('Ссылка скопирована'); } catch (e) { snack(errText(e)); } };
     $('#conOpenUrl').onclick = () => api.openUrl(CON.link);
     api.on("con:lines", ev => {
@@ -185,9 +261,33 @@ const Feat = (() => {
     });
     api.on("con:ended", ev => {
       if ($('#condlg').classList.contains('on')) conList().catch(() => {});
-      if (!ev.user && ev.code !== '0' && ev.code !== '—') { CON.crashed = true; badge(); snack(T('Игра закрылась с кодом {0}. Откройте консоль, чтобы разобраться.', ev.code)); }
+      if (!ev.user && ev.code !== '0' && ev.code !== '—') { CON.crashed = true; badge(); onCrash(ev.id, ev.code); }
     });
     api.on("running", list => { CON.running = list.length; if (CON.running && CON.crashed) { CON.crashed = false; } badge(); });
+  }
+
+  /* ================= Диалоги: фокус остаётся внутри, после закрытия возвращается ================= */
+  const FOCUSABLE = 'button:not([disabled]),a[href],input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
+  const shown = e => e.getClientRects().length > 0;
+  function bindDialogs() {
+    const opener = new WeakMap(), items = d => [...d.querySelectorAll(FOCUSABLE)].filter(shown);
+    const obs = new MutationObserver(list => {
+      for (const m of list) {
+        const d = m.target, was = (m.oldValue || '').split(/\s+/).includes('on'), now = d.classList.contains('on');
+        if (now && !was) {
+          opener.set(d, document.activeElement);
+          setTimeout(() => { if (d.contains(document.activeElement)) return; const t = d.querySelector('#cNo') || items(d)[0]; if (t) t.focus(); }, 30); // в окне подтверждения фокус на «Отмена»
+        } else if (!now && was) { const o = opener.get(d); opener.delete(d); if (o && o.isConnected && o !== document.body) o.focus(); }
+      }
+    });
+    $$('.dlg').forEach(d => obs.observe(d, { attributes: true, attributeFilter: ['class'], attributeOldValue: true }));
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const open = $$('.dlg.on'), d = open[open.length - 1]; if (!d) return;
+      const f = items(d); if (!f.length) { e.preventDefault(); return; }
+      const first = f[0], last = f[f.length - 1], a = document.activeElement;
+      if (!d.contains(a)) { e.preventDefault(); first.focus(); } else if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+    });
   }
 
   /* ================= Проверка совместимости ================= */
@@ -249,6 +349,61 @@ const Feat = (() => {
     };
   }
 
+  /* ================= Обновление модов со списком изменений ================= */
+  const U = { p: null, items: [] };
+  const kb = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.ceil((n || 0) / 1024) + ' KB');
+  function updCount() {
+    const n = $$('#uList input[data-i]').filter(x => x.checked).length;
+    $('#uGo').textContent = T('Обновить выбранные ({0})', n); $('#uGo').disabled = !n; $('#uAll').checked = n === U.items.length;
+  }
+  function updatesOpen(p, items) {
+    U.p = p; U.items = items;
+    $('#uList').innerHTML = items.map((f, i) => `<div class="ui"><label><input type="checkbox" data-i="${i}" checked style="accent-color:var(--primary)"><span><b>${esc(f.title || f.name)}</b><small>${esc(f.update.from || f.name)} → ${esc(f.update.to || f.update.newName)} · ${kb(f.update.size)}</small></span></label>`
+      + `<details><summary>${esc(T('Что изменилось в {0}', f.update.to || ''))}</summary><pre>${esc(f.update.changelog || tr('Автор не описал изменения.'))}</pre></details></div>`).join('');
+    updCount(); $('#udlg').classList.add('on');
+  }
+  function bindUpdates() {
+    $('#uClose').onclick = () => $('#udlg').classList.remove('on');
+    $('#uList').onchange = updCount;
+    $('#uAll').onchange = e => { $$('#uList input[data-i]').forEach(x => { x.checked = e.target.checked; }); updCount(); };
+    $('#uGo').onclick = async () => {
+      const list = $$('#uList input[data-i]').filter(x => x.checked).map(x => U.items[+x.dataset.i]).map(f => ({ name: f.name, newName: f.update.newName, url: f.update.url, size: f.update.size }));
+      $('#udlg').classList.remove('on');
+      try { await api.mrApply(U.p.id, list); snack('Готово'); } catch (e) { snack(errText(e)); }
+      loadList(); loadCounts();
+    };
+  }
+
+  /* ================= Копия сборки ================= */
+  let copying = false;
+  async function copyProfile(i) {
+    const p = profiles[i]; if (!p || copying) return; copying = true; snack('Копируем сборку…');
+    try {
+      const id = 'p' + Date.now().toString(36); await api.profileCopy(p.id, id);
+      const base = p.n + ' ' + tr('(копия)'); let n = base, k = 2; while (profiles.some(x => x.n === n)) n = base + ' ' + k++;
+      const at = profiles.indexOf(p); profiles.splice(at + 1, 0, { ...p, id, n, pin: false, played: 0, last: 0 }); if (cur > at) cur++;
+      persist(); renderProfiles(); renderHome(); snack('Сборка скопирована');
+    } catch (e) { snack(errText(e)); } finally { copying = false; }
+  }
+
+  /* ================= Что нового ================= */
+  let SEEN = '';
+  function newsShow(list) {
+    const lang = document.documentElement.lang;
+    $('#nList').innerHTML = list.map(e => `<h3>${esc(e.v)}</h3><ul>${(e[lang] || e.en || e.ru).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('');
+    $('#ndlg').classList.add('on');
+  }
+  async function news(c) {
+    let v; try { v = (await api.appVersion()).version; } catch { return; }
+    const list = c.wizardDone ? newsSince(CHANGELOG, c.seenVersion, v) : []; SEEN = v;
+    if (c.seenVersion !== v) persist();
+    if (list.length && !document.querySelector('.dlg.on')) newsShow(list);
+  }
+  function bindNews() {
+    $('#nClose').onclick = () => $('#ndlg').classList.remove('on');
+    $('#newsOpen').onclick = () => newsShow(CHANGELOG);
+  }
+
   /* ================= Темы и персонализация ================= */
   function dots(p) {
     const acc = p.acc || '#6750A4', [h] = typeof hexHsl === 'function' ? hexHsl(acc) : [256];
@@ -304,15 +459,15 @@ const Feat = (() => {
   return {
     init(c) {
       Object.assign(I18N, FEAT_I18N); UI = { ...UI_DEF, ...cleanUI(c.ui) }; $('#precheck').checked = c.precheck !== false;
-      bindConsole(); bindCompat(); bindTheme();
+      SEEN = c.seenVersion || ''; bindConsole(); bindCompat(); bindTheme(); bindUpdates(); bindNews(); bindDialogs();
     },
     theme() { applyUI(); renderPresets(); }, // вызывается, когда акцент и AMOLED уже прочитаны из настроек
     data() { return { ...UI }; },
-    compatOpen, preLaunch, conOpen,
+    compatOpen, preLaunch, conOpen, updatesOpen, copyProfile, news, seen: () => SEEN,
     /* Скелетоны: мерцающие заглушки на время загрузки данных */
     busy(sels, on) { for (const q of sels) { const e = $(q); if (e) { e.toggleAttribute('aria-busy', on); e.classList.toggle('skel', on); } } },
     skelRows(el, n = 6) { if (el) el.innerHTML = Array.from({ length: n }, () => '<div class="skrow" aria-hidden="true"><i></i><b></b><s></s></div>').join(''); }
   };
 })();
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { cleanUI, encodeTheme, decodeTheme, levelVisible, PRESETS, FEAT_I18N, UI_DEF };
+if (typeof module !== 'undefined' && module.exports) module.exports = { CRASH, newsSince, cmpVersion, cleanUI, encodeTheme, decodeTheme, levelVisible, PRESETS, FEAT_I18N, UI_DEF };

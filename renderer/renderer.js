@@ -330,7 +330,7 @@ let PV="list",PQ="";
 function renderProfiles(){
   const q=PQ.toLowerCase();
   const L=profiles.map((p,i)=>({p,i})).filter(x=>!q||x.p.n.toLowerCase().includes(q)).sort((a,b)=>!!b.p.pin-!!a.p.pin);
-  $("#plist").innerHTML=L.map(({p,i})=>`<div class="prof${PV==="grid"?" tile":""}" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${esc(p.v)} · ${esc(p.l)}${RUN.has(p.id)?` · <span class="live" data-id="${esc(p.id)}">${esc(liveText(p.id))}</span>`:""}</small></span><span class="pa">${RUN.has(p.id)?`<button class="btn t stopb" data-a="stop">${tr("Стоп")}</button>`:""}<button class="btn t ic${p.pin?" on":""}" data-a="pin" title="${tr("Закрепить")}" aria-label="${tr("Закрепить")}"><svg viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></button><button class="btn t" data-a="edit">${tr("Изменить")}</button><button class="btn t" data-a="del">${tr("Удалить")}</button></span></div>`).join("")||`<p class="sub">${tr("Здесь пока пусто")}</p>`;
+  $("#plist").innerHTML=L.map(({p,i})=>`<div class="prof${PV==="grid"?" tile":""}" data-i="${i}" aria-pressed="${i===cur}"><span class="pic"${p.col&&!p.img?` style="background:${p.col};color:#fff"`:""}>${p.img?`<img src="${esc(p.img)}" alt="">`:icon(p.l)}</span><span class="grow"><strong>${esc(p.n)}</strong><small>${esc(p.v)} · ${esc(p.l)}${RUN.has(p.id)?` · <span class="live" data-id="${esc(p.id)}">${esc(liveText(p.id))}</span>`:""}</small></span><span class="pa">${RUN.has(p.id)?`<button class="btn t stopb" data-a="stop">${tr("Стоп")}</button>`:""}<button class="btn t ic${p.pin?" on":""}" data-a="pin" title="${tr("Закрепить")}" aria-label="${tr("Закрепить")}"><svg viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></button><button class="btn t" data-a="copy" title="${tr("Дублировать")}">${tr("Дублировать")}</button><button class="btn t" data-a="edit">${tr("Изменить")}</button><button class="btn t" data-a="del">${tr("Удалить")}</button></span></div>`).join("")||`<p class="sub">${tr("Здесь пока пусто")}</p>`;
 }
 function applyPV(){$("#plist").classList.toggle("grid",PV==="grid");$$("#pview button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.m===PV))}
 $("#pview").onclick=e=>{const b=e.target.closest("button");if(!b)return;PV=b.dataset.m;applyPV();renderProfiles();persist()};
@@ -342,6 +342,7 @@ $("#plist").onclick=e=>{
   if(a==="stop"){api.stop(profiles[i].id);return}
   cur=i;
   if(a==="del"){delProfile(i);return}
+  if(a==="copy"){Feat.copyProfile(i);return}
   persist();renderProfiles();renderHome();
   if(a==="edit")openEdit("ver");
 };
@@ -427,7 +428,7 @@ async function loadList(fresh){
 }
 function drawList(){
   const box=$("#flist");if(!box)return;const k=editTab,empty=`<p class="sub">${tr("Здесь пока пусто")}</p>`;
-  if(k==="screenshots"){box.innerHTML=LST.length?`<div class="shots">${LST.slice(0,60).map((f,i)=>`<img loading="lazy" src="${f.url}" alt="" data-act="shot" data-i="${i}" title="${esc(f.name)}">`).join("")}</div>`:empty;return}
+  if(k==="screenshots"){box.innerHTML=LST.length?`<div class="shots">${LST.slice(0,60).map((f,i)=>`<img loading="lazy" src="${esc(f.url)}" alt="" data-act="shot" data-i="${i}" title="${esc(f.name)}">`).join("")}</div>`:empty;return}
   const q=FQ.toLowerCase();
   const L=LST.filter(f=>!q||(f.label+" "+(META[f.name]?.title||"")).toLowerCase().includes(q)).sort({name:(a,b)=>a.label.localeCompare(b.label),date:(a,b)=>b.mtime-a.mtime,size:(a,b)=>(b.size||0)-(a.size||0)}[FS]);
   const ups=LST.filter(f=>META[f.name]?.update);
@@ -456,12 +457,12 @@ $("#tabBody").onclick=async e=>{
     else if(a==="bon"||a==="boff"){for(const f of LST)if(SEL.has(f.name)&&f.disabled===(a==="bon"))await api.instToggle(p.id,f.name);SEL.clear()}
     else if(a==="bdel"){if(!await askConfirm(tr("Удалить:"),tr("Выбрано")+": "+SEL.size))return;for(const f of [...SEL])await api.instRm(p.id,editTab,f);SEL.clear()}
     else if(a==="upd1"){const m=META[n];await api.mrApply(p.id,[{name:n,newName:m.update.newName,url:m.update.url,size:m.update.size}])}
-    else if(a==="updall"){await api.mrApply(p.id,LST.filter(f=>META[f.name]?.update).map(f=>({name:f.name,newName:META[f.name].update.newName,url:META[f.name].update.url,size:META[f.name].update.size})));snack("Готово")}
+    else if(a==="updall"){Feat.updatesOpen(p,LST.filter(f=>META[f.name]?.update).map(f=>({name:f.name,title:META[f.name].title||f.label,update:META[f.name].update})));return}
     else if(a==="col")setP({col:el.dataset.v||undefined})
     else if(a==="imgreset")setP({img:undefined})
     else if(a==="img"){const u=await api.iconPick();if(!u)return;setP({img:u})}
     else if(a==="export"){const r=await askConfirm(tr("Экспорт сборки"),p.n,tr("Включить миры"),tr("Экспортировать"));if(!r)return;if(await api.profileExport(p.id,{n:p.n,v:p.v,l:p.l,lv:p.lv||"",col:p.col,img:p.img},r.files))snack("Готово")}
-    else if(a==="dup"){const id="p"+Date.now().toString(36);await api.profileCopy(p.id,id);profiles.push({...p,id,n:p.n+" "+tr("(копия)")});persist();renderProfiles();snack("Сборка скопирована")}
+    else if(a==="dup"){await Feat.copyProfile(cur)}
     else if(a==="shortcut"){await api.shortcutCreate(p.id,p.n,p.img);snack("Ярлык создан на рабочем столе")}
     else if(a==="mrexport"){const r=await askConfirm(tr("Экспорт в .mrpack"),p.n+" — "+tr("Моды не из Modrinth будут вложены в архив"),tr("Включить миры"),tr("Экспортировать"));if(!r)return;snack("Загрузка…");const o=await api.mrpackExport(p.id,{n:p.n,v:p.v,l:p.l,lv:p.lv||""},r.files);if(o)snack(tr("Готово")+" · Modrinth: "+o.files+", "+tr("вложено")+": "+o.bundled)}
   }catch(er){snack(errText(er))}
@@ -506,7 +507,7 @@ $("#play").onclick=async()=>{
   try{await api.launch({id:p.v,pid:p.id,name:p.n,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||curJava(),ww:p.ww||+$("#gW").value||undefined,wh:p.wh||+$("#gH").value||undefined,fullscreen:!!(p.fullscreen||$("#gFs").checked)});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
   catch(e){log(tr("Ошибка: ")+tr(errText(e)));if(/аккаунт по умолчанию/.test(errText(e))){snack(tr(errText(e)));accOpen()}else if(/^Java не найдена\. Нужна Java/.test(errText(e))){snack(tr(errText(e)));javaHelperOpen(p.v,{scope:"p"})}else snack("Не удалось запустить, подробности в консоли")}
   setTimeout(()=>{running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");$("#barI").style.width="0"},2000)};
-async function persist(){await api.setConfig({profiles,cur,wizardDone:WIZ_DONE,defaultsCleaned:true,dlLimit:DL_LIMIT,verTypes:VTYPES,uiScale:UI_SCALE,trayQuit:$("#trayQuit").checked,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:curJava(),lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,precheck:$("#precheck").checked,ui:Feat.data(),v:2})}
+async function persist(){await api.setConfig({profiles,cur,wizardDone:WIZ_DONE,defaultsCleaned:true,dlLimit:DL_LIMIT,verTypes:VTYPES,uiScale:UI_SCALE,trayQuit:$("#trayQuit").checked,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:curJava(),lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,precheck:$("#precheck").checked,ui:Feat.data(),seenVersion:Feat.seen(),v:2})}
 
 /* Настройки */
 $("#ram").oninput=e=>{e.target.value=e.target.value.replace(/\D/g,"");updMem();renderHome();persist()};
@@ -516,7 +517,7 @@ $$("#theme button").forEach(b=>b.onclick=()=>{
 });
 
 /* Аккаунт */
-let ACC=null,UPD=[],TEXH=64;
+let ACC=null,TEXH=64;
 const COLORS=["#6750A4","#B3261E","#E8710A","#2E7D32","#0B8043","#1A73E8","#C2185B","#5F6368"];
 const dlg=$("#dlg");
 let ACCS={active:null,list:[]},ASEL=null;
@@ -654,6 +655,8 @@ const ESC_DLG={
   cdlg:()=>$("#cNo").click(),
   condlg:()=>$("#conClose").click(),
   kdlg:()=>$("#kClose").click(),
+  udlg:()=>$("#uClose").click(),
+  ndlg:()=>$("#nClose").click(),
   ldlg:()=>$("#lNo").click(),
   jdlg:()=>$("#jClose").click(),
   qdlg:()=>$("#qClose").click(),
@@ -1335,7 +1338,7 @@ for(const id of ["#dlg","#jdlg"])new MutationObserver(()=>{if(wd.classList.conta
   $("#javaAdd").onclick=async()=>{try{const r=await api.javaAdd();if(r){await loadJava(r.path);persist()}}catch(e){const m=String(e.message),i=m.indexOf("Это не Java"),t=i>=0?tr(m.slice(i)):m;log(t);snack(t)}};
   $("#lang").onchange=()=>{setLang($("#lang").value);persist()};
   renderProfiles();fillForm();renderHome();
-  splashMsg("Готово");setTimeout(hideSplash,Math.max(150,SPLASH_MIN_MS-(performance.now()-T0)));
+  splashMsg("Готово");setTimeout(hideSplash,Math.max(150,SPLASH_MIN_MS-(performance.now()-T0)));Feat.news(c);
   api.icons().then(i=>{Object.assign(REMOTE,i);renderProfiles();fillForm();renderHome()}).catch(()=>{});
   $("#rpcOn").checked=c.rpc!==false;
   PV=c.pview||"list";applyPV();ACC_COL=c.accent||"";AMOLED=!!c.amoled;$("#amoled").checked=AMOLED;applyTheme();renderAccents();Feat.theme();

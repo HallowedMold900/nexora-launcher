@@ -30,7 +30,12 @@ const { AsyncLocalStorage } = require('async_hooks');
 const { DownloadManager } = require('./download-manager');
 const { splitArgs, ignoreClientJar } = require('./jvm-args');
 const taskCtx = new AsyncLocalStorage(); // задача, в рамках которой идёт скачивание (для сообщений о повторных попытках)
-const dm = new DownloadManager({ emit: s => win?.webContents.send('dlq', s) });
+const { taskbarProgress, restoreBounds } = require('./shell-ui');
+function taskbar(s) { // прогресс загрузок на значке в панели задач
+  if (!win || !win.setProgressBar || win.isDestroyed?.()) return;
+  const p = taskbarProgress(s); win.setProgressBar(p.value, p.mode === 'none' ? undefined : { mode: p.mode });
+}
+const dm = new DownloadManager({ emit: s => { win?.webContents.send('dlq', s); taskbar(s); } });
 const getJson = async u => { const r = await fetchRetry(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); };
 // onBytes(n) — сколько байт только что получено (при откате — отрицательное число).
 // Все куски проходят через dm.chunk: пауза и общий лимит скорости действуют на любую загрузку лаунчера.
@@ -262,8 +267,9 @@ function onWindowClose(e) {
 }
 // Игра запустилась / закрылась
 const gameStarted = () => { if (readCfg().trayOnLaunch === true) hideToTray('launch'); };
-const gameStopped = () => {
+const gameStopped = crashed => {
   if (!hiddenToTray || running.size > 0) return;
+  if (crashed) { showFromTray(); return; } // игра упала: не закрываемся, а показываем окно с объяснением
   if (trayReason === 'close') { // пользователь закрыл лаунчер во время игры: выходим, когда игра завершилась (с паузой, чтобы окно успело сохранить время игры)
     if (readCfg().trayQuit !== false) setTimeout(() => { if (hiddenToTray && running.size === 0) app.quit(); }, 1500);
     return;
@@ -290,7 +296,7 @@ async function isJavaPid(pid) { // защита от повторного исп
 function gameEnded(id, code) {
   const h = running.get(id); if (h && h.iv) clearInterval(h.iv);
   running.delete(id); started.delete(id); saveRunning(); stopStats(); sendRunning();
-  win?.webContents.send('log', 'Игра закрыта, код {0}|' + code); gameStopped();
+  win?.webContents.send('log', 'Игра закрыта, код {0}|' + code); gameStopped(typeof code === 'number' && code !== 0 && !stopping.has(id));
   con.end(id, 'Nexora: игра закрыта, код ' + code); win?.webContents.send('con:ended', { id, code: String(code), user: stopping.delete(id) });
 }
 function adopt(id, pid, since) {
@@ -808,6 +814,16 @@ ipcMain.handle('con:upload', async (_, o) => {
   if (!text.trim()) throw new Error('Лог пуст');
   return uploadMclogs(sanitize(text), { fetchFn: fetch, ua: 'NexoraLauncher/' + app.getVersion() });
 });
+/* Понятное объяснение краша: вывод игры (или latest.log) плюс свежий crash-репорт */
+ipcMain.handle('crash:explain', async (_, o) => {
+  const id = String(o && o.id), session = con.get(id);
+  let text = o && o.mode !== 'file' && session ? con.text(id) : (tailLines(latestLog(id)) || []).map(l => l.s).join('\n');
+  const since = session ? session.started : Date.now() - 36e5, dir = path.join(inst(id), 'crash-reports');
+  for (const n of await listFiles(dir, /\.txt$/i)) try {
+    const f = path.join(dir, n); if ((await fs.promises.stat(f)).mtimeMs >= since - 2000) text += '\n' + (await fs.promises.readFile(f, 'utf8')).slice(0, 200000);
+  } catch {}
+  return require('./crash-explain').explain(text);
+});
 ipcMain.handle('clip:write', (_, t) => { clipboard.writeText(String(t).slice(0, 2e6)); });
 ipcMain.handle('clip:read', () => clipboard.readText().slice(0, 100000));
 
@@ -945,7 +961,7 @@ ipcMain.handle('bg:pick', async () => {
   const src = r.filePaths[0], ext = path.extname(src).toLowerCase();
   if (!['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].includes(ext)) throw new Error('Неподдерживаемый формат картинки');
   if (fs.statSync(src).size > 25 * 1024 * 1024) throw new Error('Картинка больше 25 МБ');
-  if (nativeImage.createFromPath(src).isEmpty() && ext !== '.gif' && ext !== '.webp') throw new Error('Не удалось открыть картинку');
+  if (['.png', '.jpg', '.jpeg'].includes(ext) && nativeImage.createFromPath(src).isEmpty()) throw new Error('Не удалось открыть картинку'); // nativeImage читает только PNG и JPEG: остальные форматы показывает сам Chromium
   fs.mkdirSync(BGDIR, { recursive: true });
   const name = 'bg-' + Date.now() + ext; fs.copyFileSync(src, path.join(BGDIR, name)); bgClean(name);
   return bgUrl(path.join(BGDIR, name));
@@ -1041,7 +1057,7 @@ ipcMain.handle('mr:identify', async (_, pid, kind, mc, loader) => {
     if (updFailed) return { ...base, status: 'error' };
     if (!u || !f) return { ...base, status: 'nover' };
     if (u.files.some(y => y.hashes?.sha1 === x.h)) return { ...base, status: 'latest' };
-    return { ...base, status: 'update', update: { newName: f.filename + (/\.disabled$/i.test(x.n) ? '.disabled' : ''), url: f.url, size: f.size || 0 } };
+    return { ...base, status: 'update', update: { newName: f.filename + (/\.disabled$/i.test(x.n) ? '.disabled' : ''), url: f.url, size: f.size || 0, from: cv.version_number || '', to: u.version_number || '', date: u.date_published || '', changelog: String(u.changelog || '').slice(0, 4000) } };
   });
   if (!updFailed) idCache.set(sig, { t: Date.now(), v: out });
   return out;
@@ -1409,17 +1425,26 @@ function hardenWindow(w) {
 app.whenReady().then(() => {
   if (!gotLock) { app.quit(); return; }
   cleanupIncomplete(); accStore.load(); dm.setLimit((+readCfg().dlLimit || 0) * 1048576);
+  const WIN_FILE = path.join(ROOT, 'window.json');
+  let saved = null; try { saved = JSON.parse(fs.readFileSync(WIN_FILE, 'utf8')); } catch {}
+  let areas = []; try { areas = require('electron').screen.getAllDisplays().map(d => d.workArea); } catch {}
+  const { maximized, ...bounds } = restoreBounds(saved, areas);
   win = new BrowserWindow({
-    width: 1100, height: 720, minWidth: 720, minHeight: 560, title: 'Nexora Launcher', autoHideMenuBar: true,
+    ...bounds, minWidth: 720, minHeight: 560, title: 'Nexora Launcher', autoHideMenuBar: true,
     show: false, icon: path.join(__dirname, 'build', 'icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#141218' : '#FEF7FF',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false }
   });
   hardenWindow(win);
-  win.on('close', onWindowClose);
+  let saveWin = () => {};
+  win.on('close', e => { saveWin(); onWindowClose(e); });
   const wc = win.webContents; wc.setVisualZoomLevelLimits && wc.setVisualZoomLevelLimits(1, 1);
   wc.on('did-finish-load', () => { const s = +readCfg().uiScale; wc.setZoomFactor(s >= 50 && s <= 200 ? s / 100 : 1); sendRunning(); sendStats(); });
   win.loadFile('renderer/index.html');
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if (maximized) win.maximize(); win.show(); });
+  // запоминаем размер и положение (обычные, не развёрнутые границы) с небольшой задержкой и при закрытии
+  let saveT = null;
+  saveWin = () => { clearTimeout(saveT); saveT = null; try { if (win.isMinimized?.() || !win.getNormalBounds) return; fs.mkdirSync(ROOT, { recursive: true }); fs.writeFileSync(WIN_FILE, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); } catch {} };
+  for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) win.on(ev, () => { clearTimeout(saveT); saveT = setTimeout(saveWin, 500); });
   adoptRunning();
   setupUpdater();
 });

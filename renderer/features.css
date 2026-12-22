@@ -35,7 +35,7 @@ html.has-bg .dlg .card .card, html.has-bg #tabBody { background: color-mix(in sr
 .dlg .card.conwin { width: min(1040px, 100%); height: min(720px, 92vh); display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; overflow: hidden; }
 .conhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .conhead h2 { margin: 0; }
-.conhead select { width: auto; min-width: 220px; max-width: min(360px, 100%); background: var(--sc-highest); color: inherit; border: 1px solid var(--outline-v); border-radius: calc(12px*var(--rk,1)); padding: 8px 10px; }
+.conwin .conhead select { width: auto; min-width: 220px; max-width: min(360px, 100%); background: var(--sc-highest); color: inherit; border: 1px solid var(--outline-v); border-radius: calc(12px*var(--rk,1)); padding: 8px 10px; }
 .contools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .contools .seg { flex: none; }
 .contools .seg b { margin-left: 6px; font-weight: 600; min-width: 1ch; opacity: .85; }
@@ -108,3 +108,16 @@ select.skel { color: transparent; pointer-events: none; }
 .skrow i { height: 36px; width: 36px; border-radius: calc(10px*var(--rk,1)); }
 .skrow b { width: min(62%, 340px); }
 @media (prefers-reduced-motion: reduce) { .skel, .skrow i, .skrow b, .skrow s { animation: none; } }
+
+/* ---------- Объяснение краша, обновления модов, «Что нового» ---------- */
+.conwhy { flex: none; max-height: 40%; overflow: auto; padding: 10px 14px; border-radius: calc(12px*var(--rk,1)); background: color-mix(in srgb, #D93025 12%, var(--sc-highest)); }
+.conwhy[hidden] { display: none; }
+.whyhead { display: flex; justify-content: space-between; align-items: center; }
+.why { margin-top: 6px; } .why p { margin: 2px 0 0; font-size: 14px; word-break: break-word; }
+.kwin #uList, .kwin #nList { flex: 1; overflow: auto; min-height: 60px; margin-top: 8px; }
+.ui { padding: 10px 0; border-bottom: 1px solid var(--outline-v); }
+.ui label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.ui small { display: block; color: var(--on-variant); word-break: break-word; }
+.ui details { margin: 4px 0 0 28px; font-size: 14px; } .ui summary { cursor: pointer; color: var(--primary); }
+.ui pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font: inherit; max-height: 180px; overflow: auto; }
+#nList h3 { margin: 10px 0 4px; } #nList ul { margin: 0; padding-left: 20px; } #nList li { margin: 4px 0; }

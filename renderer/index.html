@@ -435,7 +435,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
   <section class="view" id="v-browse">
     <div class="card" style="margin-bottom:16px">
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
-        <div class="field cx" id="bTargetW" style="margin:0;min-width:200px"><label>Устанавливать в сборку</label><select id="bTarget"></select></div>
+        <div class="field cx" id="bTargetW" style="margin:0;min-width:200px"><label>Устанавливать в сборку</label><select id="bTarget" aria-label="Сборка для установки"></select></div>
         <div class="seg" id="bKind"><button data-k="mods" aria-pressed="true">Моды</button><button data-k="resourcepacks" aria-pressed="false">Ресурсы</button><button data-k="shaderpacks" aria-pressed="false">Шейдеры</button><button data-k="modpacks" aria-pressed="false">Модпаки</button></div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
@@ -473,7 +473,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
   <section class="view" id="v-settings">
     <h2 class="sect">Лаунчер</h2>
     <div class="grid">
-      <div class="card"><h2>Обновления</h2><p class="sub" id="verTxt" style="margin-bottom:8px"></p><p id="updTxt" style="margin-bottom:12px"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="updCheck">Проверить обновления</button><button class="btn" id="updGo" style="display:none">Скачать</button></div></div>
+      <div class="card"><h2>Обновления</h2><p class="sub" id="verTxt" style="margin-bottom:8px"></p><p id="updTxt" style="margin-bottom:12px"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="updCheck">Проверить обновления</button><button class="btn t" id="newsOpen">Что нового</button><button class="btn" id="updGo" style="display:none">Скачать</button></div></div>
       <div class="card"><h2>Сеть</h2><p class="sub" style="margin-bottom:12px">Проверка доступа к серверам Mojang, Fabric, Modrinth, Microsoft и Ely.by.</p><button class="btn" id="netCheck">Проверить соединение</button><div id="netRes" style="margin-top:12px"></div></div>
       <div class="card" id="rpcCard" style="display:none"><h2>Discord</h2><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rpcOn" checked style="accent-color:var(--primary)"><span>Показывать мою активность в Discord</span></label></div>
       <div class="card"><h2>Запуск игры</h2>
@@ -633,9 +633,10 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
       <input type="search" id="conQ" placeholder="Поиск" aria-label="Поиск по логу">
       <label class="conchk"><input type="checkbox" id="conAuto" checked style="accent-color:var(--primary)"><span>Автопрокрутка</span></label>
     </div>
+    <div class="conwhy" id="conWhy" hidden></div>
     <div class="conview" id="conView" role="log" tabindex="0" aria-label="Вывод игры"><div class="consp" id="conSp"><div class="conrows" id="conRows"></div></div><div class="conempty" id="conEmpty"></div></div>
     <div class="conlink" id="conLink" hidden><span id="conUrl"></span><button class="btn t" id="conCopyUrl">Копировать ссылку</button><button class="btn t" id="conOpenUrl">Открыть</button></div>
-    <div class="acts conacts"><span class="sub" id="conCnt"></span><button class="btn t" id="conCopy">Копировать</button><button class="btn t" id="conClear">Очистить</button><button class="btn t" id="conLoad">Открыть latest.log</button><button class="btn t" id="conFolder">Папка с логом</button><button class="btn" id="conUp">Загрузить на mclo.gs</button><button class="btn t" id="conClose">Закрыть</button></div>
+    <div class="acts conacts"><span class="sub" id="conCnt"></span><button class="btn t" id="conExplain">Объяснить ошибку</button><button class="btn t" id="conCopy">Копировать</button><button class="btn t" id="conClear">Очистить</button><button class="btn t" id="conLoad">Открыть latest.log</button><button class="btn t" id="conFolder">Папка с логом</button><button class="btn" id="conUp">Загрузить на mclo.gs</button><button class="btn t" id="conClose">Закрыть</button></div>
   </div>
 </div>
 <div class="dlg" id="kdlg" role="dialog" aria-modal="true" aria-labelledby="kT">
@@ -647,10 +648,26 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:50%}
     <div class="acts"><button class="btn t" id="kAgain">Проверить снова</button><button class="btn t" id="kClose">Закрыть</button><button class="btn" id="kGo" hidden>Всё равно запустить</button></div>
   </div>
 </div>
+<div class="dlg" id="udlg" role="dialog" aria-modal="true" aria-labelledby="uT">
+  <div class="card kwin">
+    <h2 id="uT">Обновление модов</h2>
+    <label class="conchk" style="margin-top:6px"><input type="checkbox" id="uAll" checked style="accent-color:var(--primary)"><span>Выбрать все</span></label>
+    <div id="uList"></div>
+    <div class="acts"><button class="btn t" id="uClose">Отмена</button><button class="btn" id="uGo">Обновить</button></div>
+  </div>
+</div>
+<div class="dlg" id="ndlg" role="dialog" aria-modal="true" aria-labelledby="nT">
+  <div class="card kwin">
+    <h2 id="nT">Что нового</h2>
+    <div id="nList"></div>
+    <div class="acts"><button class="btn" id="nClose">Понятно</button></div>
+  </div>
+</div>
 <div class="dlg" id="cdlg" role="dialog" aria-modal="true"><div class="card"><h2 id="cTitle"></h2><p class="sub" id="cText" style="margin-bottom:12px;word-break:break-word"></p><label id="cChkW" style="display:none;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="cChk" style="accent-color:var(--primary)"><span id="cChkT"></span></label><div class="acts"><button class="btn t" id="cNo">Отмена</button><button class="btn" id="cYes">Удалить</button></div></div></div>
 <div class="snack" id="snack" role="status"></div>
 <div class="iprog" id="iprog" role="status" aria-live="polite"><div class="it"><span id="ipL"></span><span id="ipP"></span></div><div class="bar"><i id="ipB"></i></div></div>
 
+<script src="changelog.js"></script>
 <script src="features.js"></script>
 <script src="renderer.js"></script>
 </body>
