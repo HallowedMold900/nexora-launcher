@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const inv = c => (...a) => ipcRenderer.invoke(c, ...a);
 contextBridge.exposeInMainWorld('api', {
-  versions: inv('versions'), launch: inv('launch'), java: inv('java:list'), javaAdd: inv('java:add'), icons: inv('icons'),
+  versions: inv('versions'), launch: inv('launch'), launchCancel: inv('launch:cancel'), runningList: inv('running:list'), java: inv('java:list'), javaAdd: inv('java:add'), icons: inv('icons'),
   instList: inv('inst:list'), instAdd: inv('inst:add'), instRm: inv('inst:rm'), instToggle: inv('inst:toggle'), instOpen: inv('inst:open'), instDelete: inv('inst:delete'),
   authState: inv('auth:state'), authLogin: inv('auth:login'), authCancel: inv('auth:cancel'),
   uiZoom: inv('ui:zoom'), javaAssist: inv('java:assist'), javaDownload: inv('java:download'), sysInfo: inv('sys:info'),

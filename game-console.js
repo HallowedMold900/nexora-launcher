@@ -19,21 +19,37 @@ function parseLevel(line, fromStderr, prev) {
   return prev && /^\s/.test(line) ? prev : 'I';
 }
 
+/* С конфигом log4j из описания версии игра пишет в консоль XML-события; превращаем их в обычные строки */
+const XML_START = /^\s*<log4j:event\b/i, XML_END = /<\/log4j:event>/i;
+const unescapeXml = t => t.replace(/&(lt|gt|quot|apos|amp);/g, (_, k) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[k]);
+function parseXmlEvent(xml) {
+  const head = xml.slice(0, xml.indexOf('>') + 1), attr = n => unescapeXml((new RegExp('\\b' + n + '="([^"]*)"').exec(head) || [])[1] || '');
+  const body = tag => {
+    const m = new RegExp(`<log4j:${tag}>([\\s\\S]*?)</log4j:${tag}>`, 'i').exec(xml); if (!m) return '';
+    const cdata = [...m[1].matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>/g)].map(x => x[1]);
+    return cdata.length ? cdata.join('') : unescapeXml(m[1]);
+  };
+  const level = attr('level') || 'INFO', at = new Date(+attr('timestamp') || NaN), time = isNaN(at) ? '' : `[${at.toTimeString().slice(0, 8)}] `;
+  const text = `${time}[${attr('thread')}/${level}]: ${body('message')}`, trace = body('throwable');
+  return { lv: LV[level] || 'I', lines: (trace ? text + '\n' + trace : text).replace(/\s+$/, '').split(/\r?\n/) };
+}
+
 class GameConsole {
-  constructor({ emit, max = MAX_LINES, delay = 80 } = {}) {
-    this.emit = emit || (() => {}); this.max = max; this.delay = delay;
+  constructor({ emit, onLine, max = MAX_LINES, delay = 80 } = {}) {
+    this.emit = emit || (() => {}); this.onLine = onLine || null; this.max = max; this.delay = delay;
     this.sessions = new Map(); this.timer = null;
   }
   start(id, name) {
     this.sessions.delete(id);
-    this.sessions.set(id, { id, name: String(name || id), started: Date.now(), live: true, seq: 0, lines: [], pending: [], rest: { o: '', e: '' }, restAt: 0, lastLv: 'I' });
+    this.sessions.set(id, { id, name: String(name || id), started: Date.now(), live: true, seq: 0, lines: [], pending: [], rest: { o: '', e: '' }, xml: { o: null, e: null }, restAt: 0, lastLv: 'I' });
     // хранятся только последние запуски: самые старые завершённые вытесняются
     for (const [k, s] of this.sessions) { if (this.sessions.size <= MAX_SESSIONS) break; if (!s.live && k !== id) this.sessions.delete(k); }
   }
-  _add(s, text, lv) {
+  _add(s, text, lv, game) {
     if (text.length > MAX_LINE_LEN) text = text.slice(0, MAX_LINE_LEN) + '…';
     const l = { n: ++s.seq, lv, s: text };
     s.lines.push(l); s.pending.push(l); s.lastLv = lv;
+    if (game) this.onLine?.(text);
     if (s.lines.length > this.max) s.lines.splice(0, s.lines.length - this.max);
   }
   write(id, chunk, isErr) {
@@ -41,14 +57,25 @@ class GameConsole {
     const k = isErr ? 'e' : 'o', parts = (s.rest[k] + String(chunk)).split(/\r?\n/);
     s.rest[k] = parts.pop();
     if (s.rest[k]) s.restAt = Date.now();
-    for (const p of parts) { if (p === '' && !s.lines.length) continue; this._add(s, p, parseLevel(p, isErr, s.lastLv)); }
+    for (const p of parts) this._line(s, k, p);
     this._schedule();
   }
+  _line(s, k, p) {
+    if (s.xml[k] || XML_START.test(p)) {
+      (s.xml[k] ||= []).push(p);
+      if (XML_END.test(p)) { const ev = parseXmlEvent(s.xml[k].join('\n')); s.xml[k] = null; for (const t of ev.lines) this._add(s, t, ev.lv, true); }
+      else if (s.xml[k].length > 2000) this._dropXml(s, k); // конца события нет: отдаём как есть
+      return;
+    }
+    if (p === '' && !s.lines.length) return;
+    this._add(s, p, parseLevel(p, k === 'e', s.lastLv), true);
+  }
+  _dropXml(s, k) { const raw = s.xml[k] || []; s.xml[k] = null; for (const p of raw) this._add(s, p, parseLevel(p, k === 'e', s.lastLv), true); }
   /* Сообщение самого лаунчера (не игры) */
   note(id, text, lv = 'I') { const s = this.sessions.get(id); if (!s) return; this._add(s, String(text), lv); this._schedule(); }
   end(id, text) {
     const s = this.sessions.get(id); if (!s) return;
-    for (const k of ['o', 'e']) if (s.rest[k]) { this._add(s, s.rest[k], parseLevel(s.rest[k], k === 'e', s.lastLv)); s.rest[k] = ''; }
+    for (const k of ['o', 'e']) { if (s.rest[k]) { this._line(s, k, s.rest[k]); s.rest[k] = ''; } this._dropXml(s, k); }
     s.live = false; if (text) this._add(s, text, 'I');
     this._flush();
   }
@@ -57,7 +84,7 @@ class GameConsole {
     this.timer = null;
     for (const s of this.sessions.values()) {
       // строка без перевода строки (например, приглашение) не должна зависать в буфере
-      if (s.live) for (const k of ['o', 'e']) if (s.rest[k] && Date.now() - s.restAt > 400) { this._add(s, s.rest[k], parseLevel(s.rest[k], k === 'e', s.lastLv)); s.rest[k] = ''; }
+      if (s.live) for (const k of ['o', 'e']) if (s.rest[k] && !s.xml[k] && !/^\s*<log4j/i.test(s.rest[k]) && Date.now() - s.restAt > 400) { this._add(s, s.rest[k], parseLevel(s.rest[k], k === 'e', s.lastLv), true); s.rest[k] = ''; }
       if (s.pending.length) { const lines = s.pending; s.pending = []; this.emit({ id: s.id, lines }); }
     }
     if ([...this.sessions.values()].some(s => s.live && (s.rest.o || s.rest.e))) this._schedule();

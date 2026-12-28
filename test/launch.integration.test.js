@@ -43,8 +43,8 @@ const nativesZip = () => zipWriteRef.fn([{ name: 'META-INF/MANIFEST.MF', data: B
 const lib = (name, p) => ({ name, downloads: { artifact: { path: p, url: LIB + p } } });
 const natLib = { name: 'org.lwjgl.lwjgl:lwjgl-platform:2.9.4', natives: { linux: 'natives-linux', windows: 'natives-windows', osx: 'natives-osx' }, extract: { exclude: ['META-INF/'] },
   downloads: { classifiers: Object.fromEntries(['linux', 'windows', 'osx'].map(o => ['natives-' + o, { path: `org/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4-natives-${o}.jar`, url: LIB + `org/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4-natives-${o}.jar` }])) } };
-const objs = { 'icons/icon_16x16.png': 'ab11', 'sound3/x.ogg': 'cd22' }, hashOf = n => crypto.createHash('sha1').update(n).digest('hex');
-const idxOf = extra => ({ objects: Object.fromEntries(Object.keys(objs).map(n => [n, { hash: hashOf(n), size: n.length }])), ...extra });
+const objs = { 'icons/icon_16x16.png': 'ab11', 'sound3/x.ogg': 'cd22' }, assetData = n => Buffer.from('ASSET:' + n), hashOf = n => crypto.createHash('sha1').update(assetData(n)).digest('hex');
+const idxOf = extra => ({ objects: Object.fromEntries(Object.keys(objs).map(n => [n, { hash: hashOf(n), size: assetData(n).length }])), ...extra });
 const VERS = {
   '1.21.4': { type: 'release', json: { id: '1.21.4', type: 'release', mainClass: 'net.minecraft.client.main.Main', javaVersion: { majorVersion: 21 }, assetIndex: { id: '19', url: P1 + 'idx/19.json' }, downloads: { client: { url: P1 + 'c/1.21.4.jar' } },
     libraries: [lib('com.example:modern:1', 'com/example/modern/1/modern-1.jar')], arguments: { jvm: ['-Djava.library.path=${natives_directory}', '-cp', '${classpath}'], game: ['--username', '${auth_player_name}', '--gameDir', '${game_directory}', { rules: [{ action: 'allow', features: { has_custom_resolution: true } }], value: ['--width', '${resolution_width}'] }] } }, idx: idxOf({}) },
@@ -65,7 +65,7 @@ function mockFetch(url) {
   if ((m = url.match(/\/v1\/packages\/idx\/(.+)\.json$/))) { const e = Object.values(VERS).find(v => v.json.assetIndex.url === url); return Promise.resolve(e ? json(e.idx) : json({}, 404)); }
   if (url.includes('/v1/packages/c/')) return Promise.resolve(bytes(Buffer.from('JAR:' + url)));
   if (u.hostname === 'libraries.minecraft.net') return Promise.resolve(bytes(url.includes('natives-') ? nativesZip() : Buffer.from('LIB:' + u.pathname)));
-  if (u.hostname === 'resources.download.minecraft.net') return Promise.resolve(bytes(Buffer.from('ASSET:' + u.pathname)));
+  if (u.hostname === 'resources.download.minecraft.net') return Promise.resolve(bytes(assetData(Object.keys(objs).find(n => u.pathname.endsWith(hashOf(n))) || u.pathname)));
   return Promise.resolve(json({}, 404));
 }
 // «Java»: shell-скрипт; на запрос свойств (-XshowSettings…) отвечает версией, иначе записывает аргументы в args.txt в текущей папке и «играет» FAKE_JAVA_SLEEP секунд
@@ -98,7 +98,7 @@ const fakeJava = (dir, ver) => { const f = path.join(ROOT, 'java', dir, 'bin', '
   check('1.21.4: classpath содержит библиотеку и клиент', a[a.indexOf('-cp') + 1].includes('modern-1.jar') && a[a.indexOf('-cp') + 1].endsWith('1.21.4.jar'));
   const sp = spawns.filter(s => /fake21/.test(s.cmd)).pop();
   check('Java 21 выбрана для версии с javaVersion=21', !!sp);
-  check('игра запущена отдельным процессом (detached) без окна консоли', sp && sp.opts.detached === true && sp.opts.windowsHide === true && sp.opts.cwd === gdir, sp && sp.opts);
+  check('игра запущена отдельным процессом (detached), окно игры не скрыто', sp && sp.opts.detached === true && sp.opts.windowsHide === false && sp.opts.cwd === gdir, sp && sp.opts);
 
   // ===== старый релиз 1.12.2: natives, minecraftArguments =====
   rmArgs('pg'); a = await runGame({ id: '1.12.2', ww: 900, wh: 600, jvm: '-Dtest="a b"' });

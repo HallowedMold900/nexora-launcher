@@ -36,6 +36,11 @@ const I18N={
 "Вход через Microsoft появится после одобрения Mojang":["Microsoft sign-in will be available once Mojang approves the app","Вхід через Microsoft з’явиться після схвалення Mojang"],
 "Не удалось запустить, подробности в консоли":["Launch failed, see the console","Не вдалося запустити, деталі в консолі"],
 "Нет сети: список версий не обновлён":["Offline: version list not updated","Немає мережі: список версій не оновлено"],
+"Запуск отменён":["Launch cancelled","Запуск скасовано"],"Проверка файлов":["Verifying files","Перевірка файлів"],
+"Нет сети: игра запущена в автономном режиме":["No network: the game was started offline","Немає мережі: гру запущено в автономному режимі"],
+"Не удалось скачать настройки log4j: защита от Log4Shell не применена":["Could not download the log4j config: Log4Shell protection was not applied","Не вдалося завантажити налаштування log4j: захист від Log4Shell не застосовано"],
+"Не удалось прочитать servers.dat: файл повреждён или занят":["Could not read servers.dat: the file is damaged or in use","Не вдалося прочитати servers.dat: файл пошкоджений або зайнятий"],
+"Файл повреждён при скачивании: {0}":["Downloaded file is corrupted: {0}","Файл пошкоджено під час завантаження: {0}"],
 "Ошибка: ":["Error: ","Помилка: "],"ГБ":["GB","ГБ"],"Добавить Java":["Add Java","Додати Java"],
 "Каталог":["Catalog","Каталог"],"Моды, ресурсы и шейдеры из Modrinth":["Mods, resource packs and shaders from Modrinth","Моди, ресурси та шейдери з Modrinth"],"Устанавливать в сборку":["Install to profile","Встановлювати в збірку"],
 "Ресурсы":["Resources","Ресурси"],"Шейдеры":["Shaders","Шейдери"],"Поиск":["Search","Пошук"],"Сортировка":["Sort","Сортування"],"Популярные":["Popular","Популярні"],"По релевантности":["Most relevant","За релевантністю"],
@@ -403,7 +408,8 @@ async function renderTab(){
     $("#sJava").value=p.java||"";return;
   }
   if(k==="servers"){
-    const L=await api.srvList(p.id);if(k!==editTab)return;
+    let L;try{L=await api.srvList(p.id)}catch(e){if(k===editTab)body.innerHTML=`<p>${esc(tr(errText(e)))}</p>`;return}
+    if(k!==editTab)return;
     body.innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px"><div class="field" style="margin:0;flex:1;min-width:140px"><label>${tr("Название")}</label><input type="text" id="sn"></div><div class="field" style="margin:0;flex:1;min-width:160px"><label>${tr("Адрес")}</label><input type="text" id="si" placeholder="mc.example.com"></div><button class="btn" data-act="srvadd">${tr("Добавить")}</button></div>`+
       (L.length?L.map((s,i)=>`<div class="frow"><img src="${esc(s.icon||"https://api.mcsrvstat.us/icon/"+encodeURI(s.ip))}" width="40" height="40" alt="" style="border-radius:8px;flex:none;image-rendering:pixelated" data-hide-on-error><span class="grow"><strong>${esc(s.name)}</strong> <small>${esc(s.ip)}</small></span><button class="btn t" data-act="srvrm" data-i="${i}">${tr("Удалить")}</button></div>`).join(""):empty);
     return;
@@ -500,12 +506,16 @@ async function loadLV(){
 /* Запуск */
 api.on("progress",(st,p)=>{$("#pStage").textContent=tr(st);$("#pPct").textContent=Math.floor(p)+"%";$("#barI").style.width=p+"%"});
 api.on("log",t=>log(tr(t)));
+api.on("gamelog",log); // вывод игры не переводим: в нём могут быть «|» и фигурные скобки
+let launching=null; // сборка, запуск которой сейчас идёт: та же кнопка отменяет его
 $("#play").onclick=async()=>{
-  if(running)return;const p=profiles[cur];if(!p){$("#addP").click();return}if(RUN.has(p.id)){api.stop(p.id);return}
+  if(running){if(launching)api.launchCancel(launching);return}const p=profiles[cur];if(!p){$("#addP").click();return}if(RUN.has(p.id)){api.stop(p.id);return}
     running=true;$("#play").disabled=true;updPresence();$("#playTxt").textContent=tr("Загрузка…");$("#prog").classList.add("on");
   try{if(!await Feat.preLaunch(p)){running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");return}}catch{}
+  launching=p.id;$("#play").disabled=false;$("#play").classList.add("stop");$("#playTxt").textContent=tr("Отмена");
   try{await api.launch({id:p.v,pid:p.id,name:p.n,ram:Math.max(512,+(p.ram||$("#ram").value)||4096),jvm:p.jvm?p.jvm:$("#jvm").value,loader:p.l,lver:p.lv||"",java:p.java||curJava(),ww:p.ww||+$("#gW").value||undefined,wh:p.wh||+$("#gH").value||undefined,fullscreen:!!(p.fullscreen||$("#gFs").checked)});$("#playTxt").textContent=tr("Игра запущена");START[p.id]=Date.now();p.last=Date.now();persist();renderHome()}
-  catch(e){log(tr("Ошибка: ")+tr(errText(e)));if(/аккаунт по умолчанию/.test(errText(e))){snack(tr(errText(e)));accOpen()}else if(/^Java не найдена\. Нужна Java/.test(errText(e))){snack(tr(errText(e)));javaHelperOpen(p.v,{scope:"p"})}else snack("Не удалось запустить, подробности в консоли")}
+  catch(e){if(errText(e)==="Запуск отменён"){snack(tr(errText(e)));$("#playTxt").textContent=tr(errText(e))}else{log(tr("Ошибка: ")+tr(errText(e)));if(/аккаунт по умолчанию/.test(errText(e))){snack(tr(errText(e)));accOpen()}else if(/^Java не найдена\. Нужна Java/.test(errText(e))){snack(tr(errText(e)));javaHelperOpen(p.v,{scope:"p"})}else snack("Не удалось запустить, подробности в консоли")}}
+  launching=null;$("#play").disabled=true;$("#play").classList.remove("stop");
   setTimeout(()=>{running=false;$("#play").disabled=false;updPlay();$("#prog").classList.remove("on");$("#barI").style.width="0"},2000)};
 async function persist(){await api.setConfig({profiles,cur,wizardDone:WIZ_DONE,defaultsCleaned:true,dlLimit:DL_LIMIT,verTypes:VTYPES,uiScale:UI_SCALE,trayQuit:$("#trayQuit").checked,gw:$("#gW").value,gh:$("#gH").value,gfs:$("#gFs").checked,trayOnLaunch:$("#trayOn").checked,trayRestore:$("#trayBack").checked,ram:$("#ram").value,jvm:$("#jvm").value,java:curJava(),lang:$("#lang").value,rpc:$("#rpcOn").checked,theme:document.documentElement.dataset.theme||"auto",pview:PV,accent:ACC_COL,amoled:AMOLED,precheck:$("#precheck").checked,ui:Feat.data(),seenVersion:Feat.seen(),v:2})}
 
@@ -1325,9 +1335,11 @@ for(const id of ["#dlg","#jdlg"])new MutationObserver(()=>{if(wd.classList.conta
     if(!c.defaultsCleaned){profiles=profiles.filter(p=>!untouchedDefault(p));cur=Math.max(0,Math.min(cur,profiles.length-1))}
     {const ram=c.v>=2?+c.ram:Math.round(c.ram*1024);$("#ram").value=ram>0?String(Math.round(ram)):"4096";$("#jvm").value=typeof c.jvm==="string"?c.jvm:"-XX:+UseG1GC"}}
   updMem();ensureIds();
-  await accLoad();try{const a=await api.authState();if(a)setAcc(a)}catch(e){}
+  await accLoad();
+  api.authState().then(a=>{if(a&&!ACC)setAcc(a)}).catch(()=>{}); // запрос скина идёт по сети: интерфейс его не ждёт
   $("#gW").value=c.gw||"";$("#gH").value=c.gh||"";$("#gFs").checked=c.gfs===true;$("#trayOn").checked=c.trayOnLaunch===true;$("#trayBack").checked=c.trayRestore!==false;$("#trayBack").disabled=!$("#trayOn").checked;
-  api.on("running",l=>{const prev=RUN;RUN=new Set(l);for(const k of prev){const t0=START[k]||(GST[k]&&GST[k].since);if(!RUN.has(k)&&t0){const pr=profiles.find(x=>x.id===k);if(pr){pr.played=(pr.played||0)+Date.now()-t0;persist()}delete START[k]}if(!RUN.has(k))delete GST[k]}for(const k of Object.keys(PS))if(!RUN.has(k))delete PS[k];renderProfiles();updPlay();renderHome()});
+  const onRunning=l=>{const prev=RUN;RUN=new Set(l);for(const k of prev){const t0=START[k]||(GST[k]&&GST[k].since);if(!RUN.has(k)&&t0){const pr=profiles.find(x=>x.id===k);if(pr){pr.played=(pr.played||0)+Date.now()-t0;persist()}delete START[k]}if(!RUN.has(k))delete GST[k]}for(const k of Object.keys(PS))if(!RUN.has(k))delete PS[k];renderProfiles();updPlay();renderHome()};
+  api.on("running",onRunning);
   // Версии и Java не задерживают запуск: на диске есть кэш прошлого запуска, а при холодном старте под ними мерцают скелетоны
   const applyVersions=v=>{ALLV=(v||[]).map(x=>typeof x==="string"?{id:x,type:"release"}:x).filter(x=>x&&x.id&&VT_ORDER.includes(x.type));rebuildVersions();vtCounts();renderProfiles();fillForm();renderHome()};
   api.on("versions:update",applyVersions);api.on("java:update",l=>applyJava(l));
@@ -1346,6 +1358,7 @@ for(const id of ["#dlg","#jdlg"])new MutationObserver(()=>{if(wd.classList.conta
   api.rpcInfo().then(i=>{$("#rpcCard").style.display=i.available?"":"none";updPresence()}).catch(()=>{});
   api.appVersion().then(v=>{$("#verTxt").textContent="Nexora Launcher · "+tr("Версия")+" "+v.version}).catch(()=>{});
   api.on("autolaunch",autoLaunch);
+  api.runningList().then(l=>{if(l&&l.length)onRunning(l)}).catch(()=>{}); // игры, подхваченные до подписки на событие
   api.launchPending().then(pid=>{if(pid)autoLaunch(pid)}).catch(()=>{});
   qLimitOpts();qRender();
   if(!WIZ_DONE&&!profiles.length)wizOpen();
